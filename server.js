@@ -289,6 +289,8 @@ var require_minigames = __commonJS({
         const spawns = [0, 1, 2, 3].map((s) => { const r = roster.find((q) => q.slot === s); return r ? spawnFor(r) : { x: 0, y: 1, z: 0 }; });
         const b = { x: 0, y: R, z: 0, vx: 0, vy: 0, vz: 0 };
         const score = [0, 0], pv = {}, pushAt = {}, bumpAt = {}, kickAt = {};
+        const lastBall = { x: NaN, y: NaN, z: NaN, vx: NaN, vy: NaN, vz: NaN, t: 0 }; // última bola enviada: não reenvia o que não mudou
+        const ZV = { vx: 0, vz: 0 }, vel = (id, now) => { const o = pv[id]; return o && now - o.t < 300 ? o : ZV; }; // velocidade estimada; sem estado há >300 ms vale 0 (jogador parado não "empurra" com velocidade antiga)
         let last = 0, frozenUntil = 0, resetAt = 0, lastTouch = null, state = "play";
         const mouth = (x, y) => Math.abs(x) < GW - 0.3 && y < GH - 0.2; // a bola s\xF3 passa pela boca do gol
         const step = (dt) => {
@@ -311,7 +313,7 @@ var require_minigames = __commonJS({
         const contacts = (now) => {
           for (const r of roster) {
             const p = get(r.id); if (!p || !p.connected) continue;
-            const v = pv[r.id] || { vx: 0, vz: 0 }, dx = b.x - p.st.x, dz = b.z - p.st.z, d = Math.hypot(dx, dz), min = R + RP;
+            const v = vel(r.id, now), dx = b.x - p.st.x, dz = b.z - p.st.z, d = Math.hypot(dx, dz), min = R + RP;
             if (d >= min || Math.abs(b.y - (p.st.y + 0.75)) > 1.4) continue;
             const nx = d > 1e-3 ? dx / d : 1, nz = d > 1e-3 ? dz / d : 0;
             b.x = p.st.x + nx * min; b.z = p.st.z + nz * min; lastTouch = r.id;
@@ -331,7 +333,7 @@ var require_minigames = __commonJS({
             const a = get(roster[i].id), c = get(roster[k].id); if (!a || !c || !a.connected || !c.connected) continue;
             const dx = a.st.x - c.st.x, dz = a.st.z - c.st.z, d = Math.hypot(dx, dz); if (d >= 2 * RP || Math.abs(a.st.y - c.st.y) > 1.2) continue;
             const key = a.id < c.id ? a.id + c.id : c.id + a.id; if (now - (bumpAt[key] || 0) < 350) continue; bumpAt[key] = now;
-            const nx = d > 1e-3 ? dx / d : 1, nz = d > 1e-3 ? dz / d : 0, va = pv[a.id] || { vx: 0, vz: 0 }, vc = pv[c.id] || { vx: 0, vz: 0 };
+            const nx = d > 1e-3 ? dx / d : 1, nz = d > 1e-3 ? dz / d : 0, va = vel(a.id, now), vc = vel(c.id, now);
             const j = Math.max(2.5, -((va.vx - vc.vx) * nx + (va.vz - vc.vz) * nz) * 0.85);
             emitTo(a, "g:push", { vx: r2(nx * j), vz: r2(nz * j), hit: j > 4.5 }); emitTo(c, "g:push", { vx: r2(-nx * j), vz: r2(-nz * j), hit: j > 4.5 });
           }
@@ -353,7 +355,7 @@ var require_minigames = __commonJS({
             let power = 0;
             if (hitBall) {
               let ax = dx / d * 0.6 + fx * 0.4, az = dz / d * 0.6 + fz * 0.4; const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
-              const v = pv[p.id] || { vx: 0, vz: 0 }; power = 14 + Math.min(5, Math.hypot(v.vx, v.vz) * 0.6);
+              const v = vel(p.id, t); power = 14 + Math.min(5, Math.hypot(v.vx, v.vz) * 0.6);
               b.vx = ax * power + v.vx * 0.25; b.vz = az * power + v.vz * 0.25; b.vy = 4.5; lastTouch = p.id;
             }
             for (const r of roster) {
@@ -374,7 +376,12 @@ var require_minigames = __commonJS({
               }
             }
             bump(now);
-            emitV("g:ball", { x: r2(b.x), y: r2(b.y), z: r2(b.z), vx: r2(b.vx), vy: r2(b.vy), vz: r2(b.vz) });
+            // bola: só transmite quando algum valor mudou (bola parada não gera tráfego), com batimento a cada 500 ms para quem entrar/perder pacote
+            const bx = r2(b.x), by = r2(b.y), bz = r2(b.z), bvx = r2(b.vx), bvy = r2(b.vy), bvz = r2(b.vz), lb = lastBall;
+            if (now - lb.t >= 500 || bx !== lb.x || by !== lb.y || bz !== lb.z || bvx !== lb.vx || bvy !== lb.vy || bvz !== lb.vz) {
+              lb.x = bx; lb.y = by; lb.z = bz; lb.vx = bvx; lb.vy = bvy; lb.vz = bvz; lb.t = now;
+              emitV("g:ball", { x: bx, y: by, z: bz, vx: bvx, vy: bvy, vz: bvz });
+            }
           },
           done() { return false; },
           ranking() { // por time: quem fez mais gols fica em 1\xBA (empate: todos em 1\xBA)
