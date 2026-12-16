@@ -292,17 +292,20 @@ var require_minigames = __commonJS({
         const lastBall = { x: NaN, y: NaN, z: NaN, vx: NaN, vy: NaN, vz: NaN, t: 0 }; // última bola enviada: não reenvia o que não mudou
         const ZV = { vx: 0, vz: 0 }, vel = (id, now) => { const o = pv[id]; return o && now - o.t < 300 ? o : ZV; }; // velocidade estimada; sem estado há >300 ms vale 0 (jogador parado não "empurra" com velocidade antiga)
         let last = 0, frozenUntil = 0, resetAt = 0, lastTouch = null, state = "play";
+        // quiques da bola para o som no cliente: guarda o mais forte do tick (k: 0 chão, 1 parede, 2 trave/travessão, 3 rede)
+        let bo = null, boAt = 0;
+        const hit = (k, sp) => { if (sp > 2.5 && (!bo || sp > bo.s)) bo = { k, s: r2(sp), x: r2(b.x), z: r2(b.z) }; };
         const mouth = (x, y) => Math.abs(x) < GW - 0.3 && y < GH - 0.2; // a bola s\xF3 passa pela boca do gol
         const step = (dt) => {
           b.vy -= G * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-          if (b.y < R) { b.y = R; b.vy = b.vy < -2 ? -b.vy * 0.5 : 0; }
+          if (b.y < R) { if (b.vy < -2) hit(0, -b.vy); b.y = R; b.vy = b.vy < -2 ? -b.vy * 0.5 : 0; }
           const f = Math.exp(-(b.y <= R + 0.02 ? 0.5 : 0.04) * dt); b.vx *= f; b.vz *= f; // atrito: rolando no ch\xE3o / no ar
           const inGoal = Math.abs(b.z) > HL;
           const sideX = inGoal ? GW - R * 0.5 : HW - R; // dentro do gol a rede lateral fica em x = \xB1GW
-          if (Math.abs(b.x) > sideX) { b.vx = -sgn(b.x) * Math.abs(b.vx) * 0.55; b.x = sgn(b.x) * sideX; }
-          if (Math.abs(b.z) > HL - R && Math.abs(b.z) < HL + 0.6 && !mouth(b.x, b.y)) { b.vz = -sgn(b.z) * Math.abs(b.vz) * 0.55; b.z = sgn(b.z) * (HL - R); } // linha de fundo, trave e travess\xE3o
-          if (Math.abs(b.z) > HL + GD - R) { b.vz = -sgn(b.z) * Math.abs(b.vz) * 0.2; b.z = sgn(b.z) * (HL + GD - R); } // fundo da rede
-          if (inGoal && b.y > GH - R) { b.y = GH - R; b.vy = -Math.abs(b.vy) * 0.3; } // teto da rede
+          if (Math.abs(b.x) > sideX) { hit(inGoal ? 3 : 1, Math.abs(b.vx)); b.vx = -sgn(b.x) * Math.abs(b.vx) * 0.55; b.x = sgn(b.x) * sideX; }
+          if (Math.abs(b.z) > HL - R && Math.abs(b.z) < HL + 0.6 && !mouth(b.x, b.y)) { hit(Math.abs(Math.abs(b.x) - GW) < 0.9 || (Math.abs(b.x) < GW + 0.9 && Math.abs(b.y - GH) < 0.9) ? 2 : 1, Math.abs(b.vz)); b.vz = -sgn(b.z) * Math.abs(b.vz) * 0.55; b.z = sgn(b.z) * (HL - R); } // linha de fundo, trave e travess\xE3o
+          if (Math.abs(b.z) > HL + GD - R) { hit(3, Math.abs(b.vz)); b.vz = -sgn(b.z) * Math.abs(b.vz) * 0.2; b.z = sgn(b.z) * (HL + GD - R); } // fundo da rede
+          if (inGoal && b.y > GH - R) { hit(3, Math.abs(b.vy)); b.y = GH - R; b.vy = -Math.abs(b.vy) * 0.3; } // teto da rede
         };
         const reset = (p) => { pv[p.id] = null; teleport(p, spawnFor(roster.find((r) => r.id === p.id))); };
         const kickoff = (now) => {
@@ -375,6 +378,7 @@ var require_minigames = __commonJS({
                 emit("g:goal", { team: t, by: lastTouch, red: score[0], blue: score[1] });
               }
             }
+            if (bo) { if (now - boAt >= 90) { boAt = now; emitV("g:bounce", bo); } bo = null; } // no máximo ~11 quiques/s por partida
             bump(now);
             // bola: só transmite quando algum valor mudou (bola parada não gera tráfego), com batimento a cada 500 ms para quem entrar/perder pacote
             const bx = r2(b.x), by = r2(b.y), bz = r2(b.z), bvx = r2(b.vx), bvy = r2(b.vy), bvz = r2(b.vz), lb = lastBall;
