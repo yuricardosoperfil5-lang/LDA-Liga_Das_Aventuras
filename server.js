@@ -100,7 +100,10 @@ var require_minigames = __commonJS({
         const cps = [];
         for (let i = 0; i < N; i += CP_EVERY) cps.push(i);
         if (cps[cps.length - 1] !== N - 1) cps.push(N - 1);
-        const spot = (i, slot) => ({ x: r1(plats[i].x + (slot - 1.5) * 1.2), y: r1(plats[i].y + 1), z: plats[i].z });
+        // Ponto de respawn: os 4 slots ficam lado a lado, mas o espaçamento encolhe em plataformas pequenas (r=1,7) para
+        // nunca nascer fora da borda (antes: slots 0 e 3 em ±1,8 de uma plataforma de r=1,7 => caíam sem parar).
+        const spot = (i, slot) => { const k = Math.min(1.2, (plats[i].r - 0.7) / 1.5); return { x: r1(plats[i].x + (slot - 1.5) * k), y: r1(plats[i].y + 1), z: plats[i].z }; };
+        const center = (i) => ({ x: plats[i].x, y: r1(plats[i].y + 1), z: plats[i].z });
         const prog = {};
         roster.forEach((r) => {
           prog[r.id] = { cp: 0, t: null, falls: 0 };
@@ -129,7 +132,10 @@ var require_minigames = __commonJS({
             }
             if (st.y < plats[cps[pr.cp]].y - 8) {
               pr.falls++;
-              teleport(p, spot(cps[pr.cp], p.slot));
+              // Rede de segurança: se caiu de novo logo após o respawn (o ponto não "pegou"), usa o centro da plataforma, que é sempre chão.
+              const again = now - (pr.tp || 0) < 5000;
+              pr.tp = now;
+              teleport(p, again ? center(cps[pr.cp]) : spot(cps[pr.cp], p.slot));
               emit("g:fall", { id: p.id, falls: pr.falls });
             }
           },
@@ -169,7 +175,10 @@ var require_minigames = __commonJS({
           if (i > 0) z += plats[i - 1].r * 1.155 + r * 1.155 + GAP;
           plats.push({ x: r1(i === 0 || i === N - 1 ? 0 : Math.sin(i * 0.5) * 3 + (rnd() - 0.5) * 1.2), y: r1(i * 0.3), z: r1(z), r });
         }
-        const spot = (i, slot) => ({ x: r1(plats[i].x + (slot - 1.5) * 1.2), y: r1(plats[i].y + 1), z: plats[i].z });
+        // Ponto de respawn: os 4 slots ficam lado a lado, mas o espaçamento encolhe em plataformas pequenas (r=1,7) para
+        // nunca nascer fora da borda (antes: slots 0 e 3 em ±1,8 de uma plataforma de r=1,7 => caíam sem parar).
+        const spot = (i, slot) => { const k = Math.min(1.2, (plats[i].r - 0.7) / 1.5); return { x: r1(plats[i].x + (slot - 1.5) * k), y: r1(plats[i].y + 1), z: plats[i].z }; };
+        const center = (i) => ({ x: plats[i].x, y: r1(plats[i].y + 1), z: plats[i].z });
         const prog = {};
         roster.forEach((r) => {
           prog[r.id] = { cp: 0, t: null, falls: 0 };
@@ -199,7 +208,10 @@ var require_minigames = __commonJS({
             }
             if (st.y < plats[cps[pr.cp]].y - 8) {
               pr.falls++;
-              teleport(p, spot(cps[pr.cp], p.slot));
+              // Rede de segurança: se caiu de novo logo após o respawn (o ponto não "pegou"), usa o centro da plataforma, que é sempre chão.
+              const again = now - (pr.tp || 0) < 5000;
+              pr.tp = now;
+              teleport(p, again ? center(cps[pr.cp]) : spot(cps[pr.cp], p.slot));
               emit("g:fall", { id: p.id, falls: pr.falls });
             }
           },
@@ -446,6 +458,7 @@ var require_rooms = __commonJS({
     var EMPTY_TTL_MS = 3e5;
     var SNAP_HZ = 15;
     var LIM = { h: 16, up: 22, down: 45 };
+    var BURST = 1.5; // segundos de movimento que o jogador pode "acumular" (tolerância a rajadas de pacotes atrasados)
     var ANIMS = /* @__PURE__ */ new Set(["idle", "walk", "run", "jump", "fall", "land", "win", "lose", "interact", "hit", "spawn"]);
     var ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     var rooms = /* @__PURE__ */ new Map();
@@ -757,8 +770,22 @@ var require_rooms = __commonJS({
         if (now - s.t < 30) return;
         const x = num(m.x, 500), y = num(m.y, 200), z = num(m.z, 500), ry = num(m.ry, 10);
         if (x === null || y === null || z === null || ry === null) return;
-        const dt = Math.min(1, (now - s.t) / 1e3);
-        const ok = Math.hypot(x - s.x, z - s.z) <= LIM.h * dt + 0.6 && y - s.y <= LIM.up * dt + 0.6 && s.y - y <= LIM.down * dt + 0.6;
+        // Orçamento de movimento (balde de fichas): o jogador "ganha" LIM*tempo de deslocamento, acumulável por até BURST s.
+        // Antes o limite era medido só contra o horário de chegada do último estado aceito: com jitter de rede os pacotes atrasados
+        // chegam em rajada, os do meio eram descartados (<30 ms) e o seguinte parecia um teletransporte => falso "p:correct", que
+        // devolvia o jogador ao ar com velocidade zero no meio da queda. Assim a rajada passa e a velocidade média continua limitada.
+        const el = Math.min(BURST, (now - (p.bt || now)) / 1e3);
+        p.bt = now;
+        p.bh = Math.min(LIM.h * BURST, (p.bh === void 0 ? LIM.h * BURST : p.bh) + LIM.h * el);
+        p.bu = Math.min(LIM.up * BURST, (p.bu === void 0 ? LIM.up * BURST : p.bu) + LIM.up * el);
+        p.bd = Math.min(LIM.down * BURST, (p.bd === void 0 ? LIM.down * BURST : p.bd) + LIM.down * el);
+        const dh = Math.hypot(x - s.x, z - s.z), dy = y - s.y;
+        const ok = dh <= p.bh + 0.6 && dy <= p.bu + 0.6 && -dy <= p.bd + 0.6;
+        if (ok) {
+          p.bh = Math.max(0, p.bh - dh);
+          if (dy > 0) p.bu = Math.max(0, p.bu - dy);
+          else p.bd = Math.max(0, p.bd + dy);
+        }
         if (!ok) {
           if (now - p.lastFix > 250) {
             p.lastFix = now;
