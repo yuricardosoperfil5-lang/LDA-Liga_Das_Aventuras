@@ -2,7 +2,7 @@
 
 Jogo multijogador de festa em 3D, direto no navegador, com suporte a celular e desktop. Reúne 4 minijogos em partidas rápidas com até 6 personagens diferentes.
 
-> **Jogar agora:** https://yuricardosoperfil5-lang.github.io/PartyGame/
+> **Jogar agora:** https://partygame-4b6x.onrender.com/
 
 ---
 
@@ -33,7 +33,7 @@ O jogo roda direto no navegador (sem instalação) e tem controles de toque pens
 
 Basta abrir no navegador:
 
-> https://yuricardosoperfil5-lang.github.io/PartyGame/
+> https://partygame-4b6x.onrender.com/
 
 Funciona em desktop e celular. O modo single-player/local pode ser testado sozinho; para multijogador online é preciso rodar o servidor (ver abaixo).
 
