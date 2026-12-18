@@ -607,6 +607,13 @@ var require_rooms = __commonJS({
         this.push();
         return { ok: true };
       }
+      // Troca de apelido pelo perfil do hub (só no lobby, igual ao personagem).
+      setNick(p, nick) {
+        if (this.phase !== "lobby") return err("not_allowed");
+        p.nick = P.sanitizeNick(nick);
+        this.push();
+        return { ok: true, nick: p.nick };
+      }
       setup(p, d) {
         if (p.id !== this.hostId || this.phase !== "lobby") return err("not_allowed");
         const ready = M.readyIds();
@@ -945,6 +952,7 @@ io.on("connection", (socket) => {
     reply(ack, { ok: true });
   }));
   act("player:character", (room, p, d) => room.setCharacter(p, d.character));
+  act("player:nick", (room, p, d) => room.setNick(p, d.nick));
   act("lobby:setup", (room, p, d) => room.setup(p, d));
   act("round:start", (room, p) => room.start(p));
   act("festival:restart", (room, p) => room.restart(p));

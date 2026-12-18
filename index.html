@@ -1,4 +1,19 @@
 <!-- Party Rush: arquivo único gerado por tools/build-single.mjs (código-fonte modular em client/ e server/) -->
+<!--
+  NOTAS PARA QUEM EDITAR ESTE ARQUIVO (pessoas e IA / Claude em outros chats)
+  1. VERSÃO E NOVIDADES: toda mudança no jogo sobe PR_VERSION e ganha uma entrada no TOPO de PR_NEWS.
+     Ambos ficam no bloco "PARTY RUSH — DADOS DO HUB" (procure por PR_VERSION). Lá também estão XP e conquistas.
+  2. HUB (tela depois do JOGAR): HTML = <section id="s-lobby">; código = blocos "PARTY RUSH — HUB" (hub-core = lógica pura,
+     hub-ui = tela). O hub É o lobby: a sala do servidor é criada sozinha (reaproveita #create / #join de #s-join, que fica oculta).
+  3. PONTES com o código minificado do jogo: window.PRApp (definido no fim do controlador, perto de ar("home")) e window.PRHub.
+     PRHub.init(PRApp) / enter() / onRoom(sala, meuId) / localPlayers() são chamados por ganchos minificados. Se regenerar o
+     bundle, mantenha os ganchos: PRApp+PRHub.init (perto de ar("home")), PRHub.enter (botão JOGAR e função de sair da sala),
+     PRHub.onRoom (fim do render do lobby), PRHub.localPlayers (refresh do 3D sem sala) e a câmera do lobby com shift:0.
+     Procure por "PRHub." no script principal.
+  4. DESEMPENHO: o hub é só DOM sobre a mesma cena 3D. Não crie loops de render nem animações contínuas nele; respeite
+     body.calm (animações desligadas) e o PRPerf.
+  5. Progresso do jogador (XP, conquistas) fica no aparelho: localStorage "pr.profile". Apelido: "pr.nick". Personagem: "pr.char".
+-->
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -277,6 +292,100 @@ body.no-fsbtn #conn{left:calc(max(env(safe-area-inset-left),.8rem) + 112px)}
 body.playing #fsBtn{left:max(env(safe-area-inset-left),.8rem);top:calc(max(env(safe-area-inset-top),.5rem) + 50px);width:42px;height:42px;border-radius:14px;opacity:.9}
 #rotate{padding:1rem}
 #rotate .btn{font-size:1.2rem}
+
+/* ===== PARTY RUSH — HUB ===== */
+/* Hub (lobby estilo "jogo de verdade"). Widgets permanentes usam fundo sólido simples (sem filtros nem animação contínua);
+   só os modais reaproveitam .panel (arte Kenney) e a animação de entrada pr-pop do painel de configurações. */
+.hub{display:block;padding:0;--pl:max(env(safe-area-inset-left),.8rem);--pr:max(env(safe-area-inset-right),.8rem);--pt:max(env(safe-area-inset-top),.5rem);--pb:max(env(safe-area-inset-bottom),.6rem)}
+.hub .players{display:none}
+.hub button{cursor:pointer}
+.ver{position:absolute;right:max(env(safe-area-inset-right),.8rem);bottom:max(env(safe-area-inset-bottom),.5rem);font-size:.7rem;color:#fff;opacity:.9;text-shadow:0 1px 0 rgba(0,0,0,.45);pointer-events:none}
+
+/* botões fixos do jogo (⚙ 🔊 ⛶ e conexão) vão para o canto superior direito enquanto o hub está aberto */
+body[data-mode=lobby] #cfg{left:auto;right:max(env(safe-area-inset-right),.8rem)}
+body[data-mode=lobby] #snd{left:auto;right:calc(max(env(safe-area-inset-right),.8rem) + 56px)}
+body[data-mode=lobby] #fsBtn{left:auto;right:calc(max(env(safe-area-inset-right),.8rem) + 112px)}
+body[data-mode=lobby] #conn{left:auto;right:max(env(safe-area-inset-right),.8rem);top:calc(max(env(safe-area-inset-top),.5rem) + 54px)}
+
+/* perfil (canto superior esquerdo) */
+.hub-card{display:flex;align-items:center;gap:.5rem;border:3px solid #b98a52;border-radius:.9rem;background:#fff8df;color:var(--ink);box-shadow:0 4px 0 rgba(105,66,29,.28);text-align:left;padding:.3rem .6rem .3rem .3rem}
+.hub-card:active,.hub-ic:active,.hub-pill:active{transform:translateY(2px)}
+.hub-profile{position:absolute;left:var(--pl);top:var(--pt);width:13.5rem;height:3.5rem}
+.hub-av{flex:0 0 auto;width:2.6rem;height:2.6rem;border-radius:50%;display:grid;place-items:center;background:var(--c,#ff4d6d);border:3px solid #fff;box-shadow:0 2px 0 rgba(0,0,0,.25);font-size:1.4rem;line-height:1}
+.hub-av.big{width:4rem;height:4rem;font-size:2.2rem}
+.hub-pi{flex:1;min-width:0;display:grid;grid-template-columns:1fr auto;grid-template-areas:"n n" "x l";gap:.12rem .4rem;align-items:center}
+.hub-pi b{grid-area:n;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hub-pi em{grid-area:l;font-style:normal;font-size:.75rem;color:#a8580f}
+.hub-xp{grid-area:x;display:block;height:.6rem;border-radius:99px;background:#ecd9b8;overflow:hidden;box-shadow:inset 0 1px 2px rgba(80,48,20,.25)}
+.hub-xp i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9d36,#ffd43b)}
+.hub-xp.wide{grid-area:auto;height:.8rem}
+
+/* código da sala (topo, centro) */
+.hub-pill{position:absolute;left:50%;top:var(--pt);transform:translateX(-50%);display:flex;align-items:baseline;gap:.45rem;border:3px solid #b98a52;border-radius:99px;background:#fff8df;padding:.15em .9em;box-shadow:0 3px 0 rgba(105,66,29,.28);color:var(--ink)}
+.hub-pill:active{transform:translate(-50%,2px)}
+.hub-pill b{font-size:1.1rem;letter-spacing:.2em}
+
+/* atalhos à esquerda */
+.hub-left{position:absolute;left:var(--pl);top:calc(var(--pt) + 4.3rem);display:flex;flex-direction:column;gap:.55rem}
+.hub-ic{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.1rem;width:4.4rem;height:3.7rem;padding:0;border:3px solid #b98a52;border-radius:.9rem;background:#fff8df;color:var(--ink);box-shadow:0 4px 0 rgba(105,66,29,.28)}
+.hub-ic i{font-style:normal;font-size:1.5rem;line-height:1}
+.hub-ic span{font-size:.62rem;line-height:1}
+.hub-ic small{position:absolute;right:-.4rem;top:-.45rem;padding:0 .4em;border-radius:99px;background:#ffb84a;border:2px solid #fff;font-size:.6rem;letter-spacing:0;opacity:1;color:var(--ink)}
+.hub-ic u{position:absolute;right:-.4rem;top:-.4rem;width:1rem;height:1rem;border-radius:50%;background:#e03131;border:2px solid #fff;text-decoration:none}
+
+/* "+" ao lado do último personagem */
+.hub-plus{position:absolute;left:calc(50% + var(--dx,9rem));top:44%;transform:translate(-50%,-50%);display:grid;place-items:center;width:4rem;height:4rem;padding:0;border-radius:1.1rem;border:.2rem dashed rgba(255,255,255,.95);background:rgba(255,255,255,.28);color:#fff;font-size:2.6rem;line-height:1;text-shadow:0 2px 0 rgba(0,0,0,.35);box-shadow:0 3px 0 rgba(0,0,0,.18)}
+.hub-plus:active{transform:translate(-50%,-48%) scale(.95)}
+.hub-plus.pulse{animation:hub-pulse .55s ease-out 2}
+@keyframes hub-pulse{50%{transform:translate(-50%,-50%) scale(1.22)}}
+
+/* embaixo à direita: modo + JOGAR */
+.hub-bottom{position:absolute;right:var(--pr);bottom:var(--pb);display:flex;align-items:flex-end;gap:.7rem}
+.hub-mode{height:3.5rem;min-width:11rem;padding:.3rem .8rem .3rem .5rem}
+.hub-mode i{font-style:normal;font-size:1.6rem;line-height:1}
+.hub-mode span{display:grid;gap:.05rem}
+.hub-mode small{font-size:.62rem;color:#a8580f;letter-spacing:.08em;opacity:1}
+.hub-mode b{font-size:.9rem;white-space:nowrap}
+.hub-playbox{display:flex;flex-direction:column;align-items:center;gap:.3rem}
+.hub-playbox #start{flex:none;margin:0;min-width:10.5rem;min-height:3.8rem;font-size:1.9rem}
+.btn.yellow{--h:44deg;--b:1.7}
+.btn.yellow:active{filter:hue-rotate(44deg) brightness(1.55) drop-shadow(0 2px 0 rgba(92,48,17,.17))}
+.hub-playbox #waitMsg{margin:0;max-width:13rem;padding:.2em .8em;border-radius:99px;background:rgba(0,0,0,.4);color:#fff;font-size:.78rem;text-shadow:0 1px 0 rgba(0,0,0,.5);opacity:1}
+
+/* modais (Perfil, Conquistas, Novidades, Personagem, Modo, Convite) */
+.hub-modal{position:absolute;inset:0;z-index:30;display:grid;place-items:center;padding:.6rem;background:rgba(20,40,70,.5)}
+.hub-box{width:min(34rem,100%);max-height:100%;overflow:hidden;gap:.35rem}
+.hub-box.narrow{width:min(24rem,100%)}
+.hub-body{min-height:0;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;display:flex;flex-direction:column;gap:.5rem;padding:.1rem .25rem .4rem;scrollbar-width:thin}
+.hub-body>.btn{align-self:center}
+.prof-top{display:flex;align-items:center;gap:.7rem}
+.prof-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:.2rem}
+.prof-name .row input{text-align:left;min-height:2.4rem;font-size:1rem}
+.prof-lvl{display:grid;grid-template-columns:auto 1fr auto;gap:.5rem;align-items:center}
+.prof-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem}
+.stat{background:rgba(255,255,255,.75);border:2px solid #dcc29c;border-radius:.7rem;padding:.25rem;text-align:center}
+.stat b{display:block;font-size:1.15rem;color:#a8580f}
+.stat small{font-size:.62rem;letter-spacing:0}
+.ach-list{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}
+.ach{display:flex;align-items:center;gap:.5rem;background:rgba(255,255,255,.6);border:2px solid #dcc29c;border-radius:.8rem;padding:.3rem .5rem}
+.ach i{font-style:normal;font-size:1.6rem;opacity:.35}
+.ach span{display:grid;min-width:0}
+.ach b{font-size:.85rem}
+.ach small{font-size:.68rem;letter-spacing:0;opacity:.75}
+.ach em{font-style:normal;font-size:.66rem;color:#a8580f}
+.ach.on{background:#fff;border-color:#51cf66}
+.ach.on i{opacity:1}
+.ach.on em{color:#2f8a2f}
+.news-ver{text-align:center}
+.news-ver b{color:#c25a00}
+.news-item{background:rgba(255,255,255,.75);border:2px solid #dcc29c;border-radius:.8rem;padding:.4rem .7rem}
+.news-item h3{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;margin:0;font-size:1rem;color:#a8580f}
+.news-item h3 small{letter-spacing:0;white-space:nowrap}
+.news-item ul{margin:.3rem 0 0;padding-left:1.1rem;font-size:.85rem}
+.inv-code{text-align:center}
+.inv-code b{display:block;font-size:2.4rem;letter-spacing:.25em;line-height:1.1}
+#hubCode{text-transform:uppercase;letter-spacing:.25em;width:6.5em}
+
 </style>
 </head>
 <body>
@@ -286,7 +395,8 @@ body.playing #fsBtn{left:max(env(safe-area-inset-left),.8rem);top:calc(max(env(s
   <section id="s-home" class="screen col on">
     <div class="logo">PARTY RUSH</div>
     <p class="tag">Minigames 3D para jogar com os amigos</p>
-    <button class="btn big green" data-go="join">JOGAR</button>
+    <small class="ver" id="homeVer"></small>
+    <button class="btn big green" data-go="lobby">JOGAR</button>
     <small class="credits">Assets CC0: Kenney · KayKit · Quaternius · Áudio CC0: Kenney · cynicmusic · RandomMind · Ben Burnes</small>
   </section>
   <section id="s-join" class="screen">
@@ -299,19 +409,84 @@ body.playing #fsBtn{left:max(env(safe-area-inset-left),.8rem);top:calc(max(env(s
       <button class="link" data-go="home">‹ Voltar</button>
     </div>
   </section>
-  <section id="s-lobby" class="screen">
+  <section id="s-lobby" class="screen hub">
+    <!-- HUB (lobby): perfil, atalhos, personagem 3D no centro com "+", modo e JOGAR. Os IDs abaixo são usados pelo controlador do jogo: não renomeie. -->
+    <button type="button" id="hubProfile" class="hub-card hub-profile" data-open="mProfile" aria-label="Abrir perfil">
+      <span class="hub-av" id="hubAv" aria-hidden="true">🛡️</span>
+      <span class="hub-pi"><b id="hubNick">Jogador</b><span class="hub-xp"><i id="hubXpBar"></i></span><em id="hubLvl">Nv 1</em></span>
+    </button>
+    <button type="button" id="hubRoom" class="hub-pill" data-open="mInvite" aria-label="Código da sala"><small>SALA</small><b id="hubRoomCode">----</b></button>
+    <nav class="hub-left" aria-label="Menu do hub">
+      <button type="button" class="hub-ic" id="hubNews" data-open="mNews"><i aria-hidden="true">📰</i><span>Novidades</span><u id="hubNewsBadge" hidden></u></button>
+      <button type="button" class="hub-ic" id="hubAch" data-open="mAch"><i aria-hidden="true">🏅</i><span>Conquistas</span><small id="hubAchCount"></small></button>
+      <button type="button" class="hub-ic" id="hubChars" data-open="mChars"><i aria-hidden="true">🧙</i><span>Personagem</span></button>
+    </nav>
+    <button type="button" id="plus" class="hub-plus" data-open="mInvite" aria-label="Chamar amigos">+</button>
+    <div class="hub-bottom">
+      <button type="button" id="hubMode" class="hub-card hub-mode" data-open="mMode"><i aria-hidden="true">🎮</i><span><small>MODO</small><b id="hubModeTxt">—</b></span></button>
+      <div class="hub-playbox"><p id="waitMsg"></p><button type="button" class="btn big red yellow" id="start" disabled>JOGAR</button></div>
+    </div>
     <div class="players" id="players"></div>
-    <div class="panel side">
-      <div class="room"><div><small>SALA</small><b id="roomCode">----</b></div><button class="btn sm" id="invite">Convidar</button></div>
-      <small>Personagem</small>
-      <div class="chips" id="chars"></div>
-      <div class="lbl"><small>Minijogos</small><small id="mgCount"></small></div>
-      <div class="games" id="mg" role="group" aria-label="Minijogos da partida"></div>
-      <div id="hostBox">
-        <div class="row stepper"><small>Rodadas</small><button class="chip" id="rMinus" aria-label="Menos rodadas">−</button><b id="rounds">4</b><button class="chip" id="rPlus" aria-label="Mais rodadas">+</button><button class="btn green" id="start">Iniciar</button></div>
+
+    <div class="hub-modal" id="mProfile" hidden role="dialog" aria-modal="true" aria-labelledby="mProfileT">
+      <div class="panel hub-box">
+        <div class="set-head"><h2 id="mProfileT">Perfil</h2><button type="button" class="set-x" data-close aria-label="Fechar">✕</button></div>
+        <div class="hub-body">
+          <div class="prof-top">
+            <span class="hub-av big" id="profAv" aria-hidden="true">🛡️</span>
+            <div class="prof-name"><small id="profAsk">APELIDO</small>
+              <div class="row"><input id="profNick" maxlength="14" placeholder="Seu apelido" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button type="button" class="btn green sm" id="profSave">Salvar</button></div>
+            </div>
+          </div>
+          <div class="prof-lvl"><b id="profLvl">Nível 1</b><span class="hub-xp wide"><i id="profBar"></i></span><small id="profXp">0 / 50 XP</small></div>
+          <div class="prof-stats" id="profStats"></div>
+        </div>
       </div>
-      <p id="waitMsg">Aguardando o anfitrião iniciar…</p>
-      <button class="link" id="leave">‹ Sair da sala</button>
+    </div>
+
+    <div class="hub-modal" id="mAch" hidden role="dialog" aria-modal="true" aria-labelledby="mAchT">
+      <div class="panel hub-box">
+        <div class="set-head"><h2 id="mAchT">Conquistas</h2><button type="button" class="set-x" data-close aria-label="Fechar">✕</button></div>
+        <div class="hub-body"><small id="achSum"></small><div class="ach-list" id="achList"></div></div>
+      </div>
+    </div>
+
+    <div class="hub-modal" id="mNews" hidden role="dialog" aria-modal="true" aria-labelledby="mNewsT">
+      <div class="panel hub-box">
+        <div class="set-head"><h2 id="mNewsT">Novidades</h2><button type="button" class="set-x" data-close aria-label="Fechar">✕</button></div>
+        <div class="hub-body"><div class="news-ver">Versão atual <b id="newsVer">—</b></div><div id="newsList"></div></div>
+      </div>
+    </div>
+
+    <div class="hub-modal" id="mChars" hidden role="dialog" aria-modal="true" aria-labelledby="mCharsT">
+      <div class="panel hub-box narrow">
+        <div class="set-head"><h2 id="mCharsT">Personagem</h2><button type="button" class="set-x" data-close aria-label="Fechar">✕</button></div>
+        <div class="hub-body"><div class="chips" id="chars"></div></div>
+      </div>
+    </div>
+
+    <div class="hub-modal" id="mMode" hidden role="dialog" aria-modal="true" aria-labelledby="mModeT">
+      <div class="panel hub-box">
+        <div class="set-head"><h2 id="mModeT">Modo de jogo</h2><button type="button" class="set-x" data-close aria-label="Fechar">✕</button></div>
+        <div class="hub-body">
+          <div class="lbl"><small>Minijogos</small><small id="mgCount"></small></div>
+          <div class="games" id="mg" role="group" aria-label="Minijogos da partida"></div>
+          <div id="hostBox"><div class="row stepper"><small>Rodadas</small><button type="button" class="chip" id="rMinus" aria-label="Menos rodadas">−</button><b id="rounds">4</b><button type="button" class="chip" id="rPlus" aria-label="Mais rodadas">+</button></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hub-modal" id="mInvite" hidden role="dialog" aria-modal="true" aria-labelledby="mInviteT">
+      <div class="panel hub-box narrow">
+        <div class="set-head"><h2 id="mInviteT">Chamar amigos</h2><button type="button" class="set-x" data-close aria-label="Fechar">✕</button></div>
+        <div class="hub-body">
+          <div class="inv-code"><small>CÓDIGO DA SALA</small><b id="roomCode">----</b></div>
+          <button type="button" class="btn green" id="invite">Convidar</button>
+          <div class="or">ou entre na sala de um amigo</div>
+          <div class="row"><input id="hubCode" maxlength="4" placeholder="ABCD" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" class="btn" id="hubJoin">Entrar</button></div>
+          <button type="button" class="link" id="leave">‹ Sair da sala</button>
+        </div>
+      </div>
     </div>
   </section>
   <section id="s-play" class="screen">
@@ -1163,6 +1338,422 @@ window.PRScreen={auto,enter,get isFull(){return isFull()}};
       rede: { enviados: P.net.sent, poupados: P.net.skipped }, dispositivo: dev, historico: P.log.slice()
     };
   };
+})();
+
+</script>
+<script>
+/* =====================================================================================
+   PARTY RUSH — DADOS DO HUB: versão, novidades, XP e conquistas   (EDITE AQUI)
+
+   COMO ATUALIZAR (vale para pessoas e para o Claude em outros chats):
+   1. Toda mudança no jogo (nova função, ajuste, correção visível ao jogador) =>
+        a) suba PR_VERSION (1.0.0 -> 1.0.1 correção, 1.1.0 novidade, 2.0.0 mudança grande);
+        b) adicione uma entrada NO TOPO de PR_NEWS com essa versão, a data (AAAA-MM-DD),
+           um título curto e 2 a 6 itens em português, escritos para quem joga (não para quem programa);
+        c) a entrada mais nova SEMPRE tem v === PR_VERSION (o selo vermelho de "Novidades" aparece
+           sozinho para quem ainda não viu essa versão).
+   2. Conquista nova => acrescente UMA linha em PR_ACHIEVEMENTS (id único em snake_case, ícone, nome, descrição,
+      XP da recompensa de 15 a 50 e a função ok). `ok(p, c)` recebe o perfil `p` (contadores abaixo) e o evento `c`
+      que acabou de acontecer, com c.level (nível atual):
+        c.kind === "round"  : { rank, points, players, game, value }   (game: corrida | obstaculos | cristais | bola)
+        c.kind === "match"  : { champion, players }
+        c.kind === "goal" | "finish" | { kind:"collect", v }
+      Contadores em `p`: xp, rodadas, vitorias, partidas, titulos, gols, cristais, chegadas.
+      Para um contador novo: acrescente o nome em NUMS e no `applyEvent` de hub-core.js (bloco "Task: contadores").
+   3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
+   O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
+   ===================================================================================== */
+window.PR_VERSION = "1.0.0";
+
+window.PR_NEWS = [
+  {
+    v: "1.0.0",
+    data: "2026-12-17",
+    titulo: "Hub, perfil, XP, conquistas e novidades",
+    itens: [
+      "Novo hub depois do JOGAR: seu personagem no centro e o botão JOGAR no canto, como num jogo de verdade.",
+      "Botão + ao lado do personagem para chamar amigos: eles aparecem ao seu lado (até 4 jogadores).",
+      "Perfil com apelido editável, nível e barra de XP. Você ganha XP a cada rodada e partida.",
+      "10 conquistas para desbloquear, cada uma com recompensa de XP.",
+      "Área de Novidades com a versão do jogo e o que mudou em cada atualização.",
+      "Minijogos e rodadas agora ficam no cartão de modo, ao lado do botão JOGAR."
+    ]
+  }
+];
+
+window.PR_XP = { round: 10, perPoint: 2, roundWin: 10, matchDone: 20, champion: 30, levelBase: 50 };
+
+window.PR_ACHIEVEMENTS = [
+  { id: "primeira_partida", icone: "🎉", nome: "Primeira partida", desc: "Termine uma partida completa", xp: 20, ok: (p) => p.partidas >= 1 },
+  { id: "primeira_vitoria", icone: "🥇", nome: "Primeira vitória", desc: "Vença uma rodada", xp: 15, ok: (p) => p.vitorias >= 1 },
+  { id: "campeao", icone: "🏆", nome: "Campeão", desc: "Seja o campeão de uma partida", xp: 50, ok: (p) => p.titulos >= 1 },
+  { id: "veterano", icone: "🎖️", nome: "Veterano", desc: "Jogue 5 partidas", xp: 30, ok: (p) => p.partidas >= 5 },
+  { id: "pegando_jeito", icone: "🔥", nome: "Pegando o jeito", desc: "Vença 3 rodadas", xp: 25, ok: (p) => p.vitorias >= 3 },
+  { id: "artilheiro", icone: "⚽", nome: "Artilheiro", desc: "Marque um gol na Bola Gigante", xp: 20, ok: (p) => p.gols >= 1 },
+  { id: "cacador", icone: "💎", nome: "Caçador de cristais", desc: "Colete 10 cristais em uma rodada", xp: 30, ok: (p, c) => c.kind === "round" && c.game === "cristais" && c.value >= 10 },
+  { id: "chegada", icone: "🏁", nome: "Linha de chegada", desc: "Cruze a chegada em uma corrida", xp: 20, ok: (p) => p.chegadas >= 1 },
+  { id: "festeiro", icone: "🎊", nome: "Festeiro", desc: "Jogue uma rodada com 4 jogadores", xp: 25, ok: (p, c) => c.kind === "round" && c.players >= 4 },
+  { id: "nivel5", icone: "⭐", nome: "Nível 5", desc: "Chegue ao nível 5", xp: 40, ok: (p, c) => c.level >= 5 }
+];
+
+</script>
+<script>
+/* PARTY RUSH — HUB: lógica pura (perfil, nível, XP, conquistas, novidades lidas).
+   Sem DOM e sem rede: recebe eventos já prontos e devolve o que mudou. Dados em PR_* (bloco anterior). */
+(() => {
+"use strict";
+const KEY = "pr.profile", MAXV = 1e7;
+const NUMS = ["xp", "rodadas", "vitorias", "partidas", "titulos", "gols", "cristais", "chegadas"];
+
+const newProfile = () => { const p = { conquistas: {}, novidadeVista: "" }; NUMS.forEach((k) => { p[k] = 0; }); return p; };
+
+function loadProfile(storage) {
+  const p = newProfile();
+  let raw;
+  try { raw = JSON.parse(storage.getItem(KEY)); } catch (e) { return p; }
+  if (!raw || typeof raw !== "object") return p;
+  NUMS.forEach((k) => { const v = raw[k]; if (typeof v === "number" && isFinite(v) && v > 0) p[k] = Math.min(MAXV, Math.floor(v)); });
+  const c = raw.conquistas;
+  if (c && typeof c === "object" && !Array.isArray(c)) for (const id in c) if (/^[a-z0-9_]{1,30}$/.test(id) && typeof c[id] === "string") p.conquistas[id] = c[id].slice(0, 10);
+  if (typeof raw.novidadeVista === "string") p.novidadeVista = raw.novidadeVista.slice(0, 20);
+  return p;
+}
+function saveProfile(storage, p) { try { storage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* armazenamento bloqueado: segue sem salvar */ } }
+
+// XP acumulado necessário para ALCANÇAR o nível L: levelBase/2 · (L-1) · L  (nível L -> L+1 custa levelBase · L)
+const req = (L) => PR_XP.levelBase / 2 * (L - 1) * L;
+function levelInfo(xp) {
+  const x = typeof xp === "number" && isFinite(xp) && xp > 0 ? xp : 0;
+  let L = Math.max(1, Math.floor((1 + Math.sqrt(1 + 8 * x / PR_XP.levelBase)) / 2));
+  while (req(L + 1) <= x) L++;
+  while (L > 1 && req(L) > x) L--;
+  const need = PR_XP.levelBase * L, into = x - req(L);
+  return { level: L, into, need, pct: Math.floor(into / need * 100) };
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+// Contadores + XP do evento + conquistas. MUTA `p`; devolve { xp (ganho total, com conquistas), unlocked, level:{from,to} }.
+function applyEvent(p, ev) {
+  const X = PR_XP, from = levelInfo(p.xp).level;
+  let gain = 0;
+  // ---- contadores e XP por tipo de evento ----
+  if (ev.kind === "round") {
+    p.rodadas++;
+    const win = ev.rank === 1;
+    if (win) p.vitorias++;
+    gain = X.round + Math.max(0, ev.points | 0) * X.perPoint + (win ? X.roundWin : 0);
+  } else if (ev.kind === "match") {
+    p.partidas++;
+    gain = X.matchDone;
+    if (ev.champion) { p.titulos++; gain += X.champion; }
+  } else if (ev.kind === "goal") p.gols++;
+  else if (ev.kind === "finish") p.chegadas++;
+  else if (ev.kind === "collect") p.cristais += Number(ev.v) > 0 ? Math.floor(ev.v) : 1;
+  p.xp += gain;
+  // ---- conquistas: repete até estabilizar, porque a recompensa em XP pode subir o nível ----
+  const unlocked = [];
+  for (let i = 0; i < 5; i++) {
+    const level = levelInfo(p.xp).level;
+    let any = false;
+    for (const a of PR_ACHIEVEMENTS) {
+      if (p.conquistas[a.id]) continue;
+      let ok = false;
+      try { ok = !!a.ok(p, Object.assign({}, ev, { level })); } catch (e) { /* conquista mal escrita não derruba o jogo */ }
+      if (!ok) continue;
+      p.conquistas[a.id] = today(); p.xp += a.xp; gain += a.xp; unlocked.push(a); any = true;
+    }
+    if (!any) break;
+  }
+  p.xp = Math.min(p.xp, MAXV);
+  return { xp: gain, unlocked, level: { from, to: levelInfo(p.xp).level } };
+}
+
+const newsUnread = (p) => p.novidadeVista !== PR_VERSION;
+const markNewsSeen = (p) => { p.novidadeVista = PR_VERSION; };
+
+window.PRHubCore = { newProfile, loadProfile, saveProfile, levelInfo, applyEvent, newsUnread, markNewsSeen };
+})();
+
+</script>
+<script>
+/* =====================================================================================
+   PARTY RUSH — HUB (tela depois do JOGAR): perfil, XP, conquistas, novidades, convite pelo "+".
+   O hub É o lobby: a sala do servidor é criada sozinha (reaproveita o af() do jogo pelos botões ocultos
+   #create / #join da tela #s-join). Nada aqui desenha quadros ou roda em intervalos: só DOM e eventos.
+   Pontes com o código minificado: window.PRApp (net, state, go, render, toast, play, share, view,
+   refresh3d, CHARS, CHAR_NAMES, ERR) e os ganchos PRHub.init / enter / onRoom / localPlayers.
+   ===================================================================================== */
+(() => {
+"use strict";
+const $ = (id) => document.getElementById(id);
+const C = window.PRHubCore;
+const store = {
+  getItem(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  setItem(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* bloqueado: segue sem salvar */ } }
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const AV = { Barbarian: "🪓", Knight: "🛡️", Mage: "🧙", Ranger: "🏹", Rogue: "🗡️", Rogue_Hooded: "🥷" };
+const SLOT = 2.1, VIEW_H = 5.9; // espaçamento entre personagens no 3D (yS) e altura visível da câmera do lobby, em unidades do mundo
+const MODALS = ["mProfile", "mAch", "mNews", "mChars", "mMode", "mInvite"];
+
+let app = null, profile = C.loadProfile(store);
+let online = false, rejoinPending = false, creating = null, retryT = 0, pendingCode = "", openId = "", count = 1, qT = 0;
+const queue = [];
+
+/* ---------- apelido ---------- */
+const cleanNick = (raw) => String(raw == null ? "" : raw).replace(/[\u0000-\u001f<>&"'`]/g, "").replace(/\s+/g, " ").trim().slice(0, 14);
+const getNick = () => cleanNick(store.getItem("pr.nick")) || "Jogador";
+const myChar = () => {
+  const me = app && app.state.room && app.state.room.players.find((p) => p.id === app.state.me);
+  const c = (me && me.character) || store.getItem("pr.char");
+  return app && app.CHARS.includes(c) ? c : "Knight";
+};
+const myColor = () => {
+  const me = app && app.state.room && app.state.room.players.find((p) => p.id === app.state.me);
+  return (me && me.color) || "#ff4d6d";
+};
+
+async function setNick(raw) {
+  const n = cleanNick(raw) || getNick(); // vazio mantém o apelido anterior
+  store.setItem("pr.nick", n);
+  if (app && app.state.room) await app.net.call("player:nick", { nick: n });
+  else if (app) app.refresh3d();
+  renderProfile();
+  return n;
+}
+
+/* ---------- toasts em fila (XP, conquistas, nível) ---------- */
+function say(msg) { queue.push(msg); if (!qT) pump(); }
+function pump() {
+  const m = queue.shift();
+  if (!m) { qT = 0; return; }
+  if (app) app.toast(m);
+  qT = setTimeout(pump, 2300);
+}
+
+/* ---------- XP / conquistas ---------- */
+function award(ev) {
+  const r = C.applyEvent(profile, ev);
+  C.saveProfile(store, profile);
+  const bonus = r.unlocked.reduce((s, a) => s + a.xp, 0), base = r.xp - bonus;
+  if (base > 0) say("+" + base + " XP");
+  r.unlocked.forEach((a) => say("🏅 Conquista: " + a.nome + " (+" + a.xp + " XP)"));
+  if (r.level.to > r.level.from) say("⬆️ Nível " + r.level.to + "!");
+  renderProfile();
+}
+
+/* ---------- renderização ---------- */
+function renderProfile() {
+  const li = C.levelInfo(profile.xp), ch = myChar(), got = PR_ACHIEVEMENTS.filter((a) => profile.conquistas[a.id]).length;
+  $("hubNick").textContent = getNick();
+  $("hubLvl").textContent = "Nv " + li.level;
+  $("hubXpBar").style.width = li.pct + "%";
+  $("hubAv").textContent = AV[ch] || "🙂";
+  $("hubAv").style.setProperty("--c", myColor());
+  $("hubChars").firstElementChild.textContent = AV[ch] || "🧙";
+  $("hubAchCount").textContent = got + "/" + PR_ACHIEVEMENTS.length;
+  $("hubNewsBadge").hidden = !C.newsUnread(profile);
+  if (openId === "mProfile") renderProfileModal();
+}
+function renderProfileModal() {
+  const li = C.levelInfo(profile.xp);
+  $("profAv").textContent = AV[myChar()] || "🙂";
+  $("profAv").style.setProperty("--c", myColor());
+  $("profLvl").textContent = "Nível " + li.level;
+  $("profBar").style.width = li.pct + "%";
+  $("profXp").textContent = Math.floor(li.into) + " / " + li.need + " XP";
+  const rows = [["Partidas", "partidas"], ["Títulos", "titulos"], ["Rodadas", "rodadas"], ["Vitórias", "vitorias"], ["Gols", "gols"], ["Cristais", "cristais"], ["Chegadas", "chegadas"], ["XP total", "xp"]];
+  $("profStats").innerHTML = rows.map(([l, k]) => `<div class="stat"><b>${profile[k]}</b><small>${l}</small></div>`).join("");
+}
+const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
+function renderAch() {
+  const got = PR_ACHIEVEMENTS.filter((a) => profile.conquistas[a.id]).length;
+  $("achSum").textContent = got + " de " + PR_ACHIEVEMENTS.length + " desbloqueadas";
+  $("achList").innerHTML = PR_ACHIEVEMENTS.map((a) => {
+    const d = profile.conquistas[a.id];
+    return `<div class="ach${d ? " on" : ""}"><i>${a.icone}</i><span><b>${esc(a.nome)}</b><small>${esc(a.desc)}</small><em>${d ? "✓ " + esc(fmtDate(d)) : "+" + a.xp + " XP"}</em></span></div>`;
+  }).join("");
+}
+function renderNews() {
+  $("newsVer").textContent = "v" + PR_VERSION;
+  $("newsList").innerHTML = PR_NEWS.map((n) =>
+    `<section class="news-item"><h3><span>${esc(n.titulo)}</span><small>v${esc(n.v)} · ${esc(fmtDate(n.data))}</small></h3><ul>${n.itens.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></section>`).join("");
+}
+
+// "+" fica logo à direita do último personagem (posição no 3D: yS em hub/lobby; câmera fixa => conta em px, sem projetar)
+function placePlus(n) {
+  count = n;
+  const plus = $("plus");
+  plus.hidden = n >= 4;
+  plus.style.setProperty("--dx", Math.round(((n - 1) / 2 * SLOT + SLOT) * innerHeight / VIEW_H) + "px");
+}
+
+/* ---------- modais ---------- */
+function closeModals() { MODALS.forEach((m) => { $(m).hidden = true; }); openId = ""; }
+function openModal(id, firstTime) {
+  if (id === "mInvite" && !(app && app.state.room)) return app && app.toast("Conectando ao servidor…");
+  closeModals();
+  openId = id;
+  $(id).hidden = false;
+  if (id === "mProfile") {
+    renderProfileModal();
+    $("profAsk").textContent = firstTime ? "COMO QUER SER CHAMADO?" : "APELIDO";
+    $("profNick").value = firstTime ? "" : getNick();
+    if (firstTime) $("profNick").focus({ preventScroll: true });
+  }
+  else if (id === "mAch") renderAch();
+  else if (id === "mNews") { renderNews(); C.markNewsSeen(profile); C.saveProfile(store, profile); $("hubNewsBadge").hidden = true; }
+}
+
+/* ---------- sala: criação automática e entrar por código ---------- */
+const maybeEnsure = () => { if (app && app.state.mode === "lobby" && !app.state.room && online && !rejoinPending) ensureRoom(); };
+
+function ensureRoom() {
+  if (creating) return creating;
+  if (!app || app.state.room || !online || rejoinPending) return Promise.resolve();
+  creating = (async () => {
+    try {
+      for (let i = 0; i < 2 && !app.state.room; i++) {
+        const code = pendingCode, btn = $(code ? "join" : "create");
+        if (btn.disabled) break; // já há uma chamada do jogo em andamento
+        $("nick").value = getNick();
+        $("code").value = code;
+        await btn.onclick(); // devolve a Promise do af(): cria/entra, guarda a sessão e mostra o lobby
+        if (app.state.room) break;
+        if (code) { pendingCode = ""; $("code").value = ""; continue; } // não entrou na sala do amigo: cria a própria
+        break;
+      }
+    } finally {
+      creating = null;
+      pendingCode = "";
+      if (!app.state.room && app.state.mode === "lobby") { clearTimeout(retryT); retryT = setTimeout(maybeEnsure, 3000); }
+    }
+  })();
+  return creating;
+}
+
+async function joinCode(raw) {
+  const code = String(raw || "").toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+  if (code.length !== 4) { app.toast("Digite o código de 4 letras"); return false; }
+  if (app.state.room && app.state.room.code === code) { closeModals(); return true; }
+  if (creating) await creating;
+  closeModals();
+  if (app.state.room) {
+    await app.net.call("room:leave", {});
+    app.net.setSession(null);
+    app.state.room = app.state.me = null;
+    renderConn();
+    app.refresh3d();
+  }
+  pendingCode = code;
+  await ensureRoom();
+  const ok = !!app.state.room && app.state.room.code === code;
+  if (!ok && !app.state.room) await ensureRoom(); // falhou: garante uma sala própria
+  return ok;
+}
+
+/* ---------- estado do hub ---------- */
+function renderConn() {
+  if (!app || app.state.room) return;
+  $("start").hidden = false;
+  $("start").disabled = true;
+  $("waitMsg").hidden = false;
+  $("waitMsg").textContent = online ? "Criando sala…" : "Conectando ao servidor…";
+  $("hubRoomCode").textContent = "----";
+  $("roomCode").textContent = "----";
+  placePlus(1);
+  renderProfile();
+}
+
+function onRoom(room, meId) {
+  const host = room.hostId === meId, tot = room.minigames.length, n = Array.isArray(room.pick) ? room.pick.length : tot;
+  $("start").hidden = !host;
+  $("start").disabled = false;
+  $("hubRoomCode").textContent = room.code;
+  $("hubModeTxt").textContent = (n === tot ? "Todos os minijogos" : n + (n === 1 ? " minijogo" : " minijogos")) + " · " + room.totalRounds + (room.totalRounds > 1 ? " rodadas" : " rodada");
+  placePlus(room.players.length);
+  renderProfile();
+}
+
+function localPlayers() {
+  return [{ id: "local", nick: getNick(), character: myChar(), slot: 0, color: "#ff4d6d", total: 0 }];
+}
+
+function enter() {
+  if (!app) return;
+  const first = !store.getItem("pr.nick"); // 1ª visita: pede o apelido
+  closeModals();
+  renderConn();
+  app.refresh3d();
+  ensureRoom();
+  if (first) openModal("mProfile", true);
+}
+
+function pulsePlus() {
+  const plus = $("plus");
+  plus.classList.remove("pulse");
+  void plus.offsetWidth;
+  plus.classList.add("pulse");
+}
+
+function init(a) {
+  app = a;
+  rejoinPending = !!store.getItem("pr.session");
+  pendingCode = ($("code").value || "").trim(); // vem do link ?sala=ABCD
+  $("homeVer").textContent = "v" + PR_VERSION;
+  renderProfile();
+  const guard = (f) => (d) => { try { f(d); } catch (e) { console.error(e); } };
+  const me = () => app.state.me;
+
+  app.net.on("net:status", guard((s) => { online = s === "online"; if (online) maybeEnsure(); else renderConn(); }));
+  app.net.on("net:rejoined", guard(() => { rejoinPending = false; }));
+  app.net.on("net:rejoinFailed", guard(() => { rejoinPending = false; maybeEnsure(); }));
+  app.net.on("round:results", guard((d) => {
+    const r = (d.ranking || []).find((x) => x.id === me());
+    if (r) award({ kind: "round", rank: r.rank, points: r.points, players: d.ranking.length, game: d.game, value: r.value });
+  }));
+  app.net.on("festival:final", guard((d) => award({ kind: "match", champion: (d.champions || []).includes(me()), players: (d.standings || []).length })));
+  app.net.on("g:goal", guard((d) => { if (d.by && d.by === me()) award({ kind: "goal" }); }));
+  app.net.on("g:collect", guard((d) => { if (d.by === me()) award({ kind: "collect", v: d.v }); }));
+  app.net.on("g:finish", guard((d) => { if (d.id === me()) award({ kind: "finish" }); }));
+
+  const hub = $("s-lobby");
+  hub.addEventListener("click", (e) => {
+    const o = e.target.closest("[data-open]");
+    if (o) { app.play("click"); openModal(o.dataset.open); return; }
+    if (e.target.closest("[data-close]") || e.target.classList.contains("hub-modal")) { app.play("click"); closeModals(); return; }
+    if (e.target.closest("#leave")) closeModals();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && openId) closeModals(); });
+  addEventListener("resize", () => placePlus(count));
+
+  $("profSave").onclick = async () => {
+    const n = await setNick($("profNick").value);
+    $("profNick").value = n;
+    app.toast("Apelido: " + n);
+    closeModals();
+  };
+  $("profNick").addEventListener("keydown", (e) => { if (e.key === "Enter") $("profSave").click(); });
+  $("hubJoin").onclick = () => joinCode($("hubCode").value);
+  $("hubCode").addEventListener("input", (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ""); });
+  $("hubCode").addEventListener("keydown", (e) => { if (e.key === "Enter") $("hubJoin").click(); });
+
+  // sozinho: JOGAR não chama o servidor (ele exige 2+ jogadores); lembra de usar o "+"
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest || !e.target.closest("#start")) return;
+    const room = app.state.room;
+    if (room && room.players.filter((p) => p.connected).length < 2) {
+      e.stopPropagation();
+      e.preventDefault();
+      app.toast("Chame um amigo pelo +");
+      pulsePlus();
+    }
+  }, true);
+  $("plus").addEventListener("animationend", () => $("plus").classList.remove("pulse"));
+}
+
+window.PRHub = { init, enter, onRoom, localPlayers, joinCode, setNick };
 })();
 
 </script>
@@ -5619,7 +6210,7 @@ async function OBbuild(a){
 
 var Fp,Bp=ut(()=>{Up();Op();Fp={race:Ah,crystals:Lh,obstacles:OBM,soccer:PRS}});function qs(e,t,i,r,a,n,s){if(!PRC.particles||!(t=PRPerf.pn(t)))return;Xs.set(i).convertLinearToSRGB();for(let o=0;o<t;o++){let l=Ph,k=l*3;Ph=(Ph+1)%rr;let h=Math.random()*6.283,c=r*(.4+Math.random()*.6);Ln[k]=e.x,Ln[k+1]=e.y+.2,Ln[k+2]=e.z,Cn[k]=Math.cos(h)*c,Cn[k+1]=a*(.5+Math.random()*.5),Cn[k+2]=Math.sin(h)*c,zp[k]=Xs.r,zp[k+1]=Xs.g,zp[k+2]=Xs.b,Hp[l]=js[l]=s*(.7+Math.random()*.5),kp[l]=n*(.7+Math.random()*.6)}PRPerf.pDirty=1,Vp.visible=!0}var rr,Ln,zp,Cn,js,Hp,kp,Ih,Oa,Gp,Vp,Ph,Xs,Wp=ut(()=>{wi();Vs();kr();rr=256,Ln=new Float32Array(rr*3),zp=new Float32Array(rr*3),Cn=new Float32Array(rr*3),js=new Float32Array(rr),Hp=new Float32Array(rr),kp=new Float32Array(rr),Ih=new Float32Array(rr),Oa=new ri;for(let[e,t,i]of[["position",Ln,3],["aCol",zp,3],["aSize",kp,1],["aAlpha",Ih,1]])Oa.setAttribute(e,new ii(t,i));Gp=new tr({transparent:!0,depthWrite:!1,uniforms:{uScale:{value:500}},vertexShader:`attribute vec3 aCol; attribute float aSize; attribute float aAlpha; varying vec3 vC; varying float vA; uniform float uScale;
 void main(){ vC = aCol; vA = aAlpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,fragmentShader:`varying vec3 vC; varying float vA;
-void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(vC, vA * (1.0 - r * 2.5)); }`}),Vp=new hh(Oa,Gp);Vp.frustumCulled=!1,Vp.visible=!1;Ht.scene.add(Vp);Ph=0,Xs=new Ae;Ht.onTick(e=>{if(!PRPerf.pAlive&&!PRPerf.pDirty)return;Gp.uniforms.uScale.value=Ht.renderer.domElement.height/.69;let n=0;for(let t=0;t<rr;t++){if(js[t]<=0){Ih[t]&&(Ih[t]=0);continue}n++,js[t]-=e,Cn[t*3+1]-=9*e,Ln[t*3]+=Cn[t*3]*e,Ln[t*3+1]+=Cn[t*3+1]*e,Ln[t*3+2]+=Cn[t*3+2]*e,Ih[t]=Math.max(0,js[t]/Hp[t])}let a=Oa.attributes;a.position.needsUpdate=a.aAlpha.needsUpdate=!0,PRPerf.pDirty&&(a.aCol.needsUpdate=a.aSize.needsUpdate=!0),PRPerf.pAlive=n,PRPerf.pDirty=0,Vp.visible=n>0});Et.define("collect",(e,t)=>qs(e,16,t.color||"#ffe066",3.2,4,.22,.7));Et.define("checkpoint",e=>qs(e,22,"#ffd43b",3,5,.26,.9));Et.define("dust",e=>qs(e,6,"#fff4d8",1.6,1.1,.3,.45));Et.define("spawn",e=>qs(e,20,"#bfe9ff",2.4,3.5,.32,.8))});function Kp(){Fa.forEach(e=>e.ch.remove()),Fa.clear(),hi&&hi.remove(),hi=null}function Jp(){Ci&&(Ci.dispose(),Ci=null)}async function FS({blueprint:e,players:t,me:i,active:r,positions:a,epoch:n,snapshot:s}){let o=++Ys;PRPerf.freeze(3e3),Kp(),Jp(),zh=!0,Ba=!!r,Dh=i,te.fin="",n!==void 0&&(Pn=n),Tr.visible=!0,Ht.setShift(0),Fh=Yp;let l=Fp[e.type];if(l){let h=await l.build({root:Tr,blueprint:e,snapshot:s,players:t,me:Dh,P:te,net:Je,setGround:c=>{Fh=c},isActive:()=>Ba,lockLocal:c=>{te.fin=c}});if(o!==Ys){h.dispose();return}Ci=h}else Nh||(Nh=Ua(7,{keepClear:(h,c)=>Math.hypot(h,c)<5}).then(h=>{Tr.add(h)})),await Nh;for(let h of t){let c=a&&a.find(u=>u.id===h.id)||e.spawns[h.slot]||{x:0,y:1,z:0,ry:0},d=await Da.create(h.character,{nick:h.nick,color:h.color});if(o!==Ys)return;d.group.position.set(c.x,c.y,c.z),Tr.add(d.group),h.id===Dh?(hi=d,Object.assign(te,{x:c.x,y:c.y,z:c.z,vx:0,vy:0,vz:0,yaw:c.ry||0,grounded:!1,air:0,lock:0,landT:0,actT:0,want:""}),Nt.yaw=Math.PI,Nt.ty=c.y,Zp(1)):Fa.set(h.id,{ch:d,x:c.x,y:c.y,z:c.z,ry:c.ry||0})}Ht.ready()}function BS(){Ys++,zh=!1,Ba=!1,Tr.visible=!1,Kp(),Jp(),yr.clear()}function zS(e){let t=gi.consumeLook(),i=gi.consumeJump(),r=gi.consumeAction();Nt.lk||(Nt.yaw-=t.dx*.0055*PRC.camSens),Nt.pitch=Oh(Nt.pitch+t.dy*.004*PRC.camSens*(PRC.invertY?-1:1),.1,1.2);let a=Ba&&te.lock<=0&&!te.fin,n=a?gi.move:PRPerf.z0;te.lock=Math.max(0,te.lock-e),te.actT=Math.max(0,te.actT-e),a&&r&&te.grounded&&(te.actT=.9,te.attackCount=(te.attackCount||0)+1,window.PartyRushAudio&&window.PartyRushAudio.play(te.attackCount%3===0?"finisher":te.attackCount%2===0?"punch":"kick"));let s=Math.sin(Nt.yaw),o=Math.cos(Nt.yaw),l=(-s*n.y+o*n.x)*qp,h=(-o*n.y-s*n.x)*qp,c=(te.grounded?n.x||n.y?LS:PS:IS)*e,d=l-te.vx,u=h-te.vz,p=Math.hypot(d,u);p>c&&(d*=c/p,u*=c/p),te.vx+=d,te.vz+=u,te.buf=a&&i?.12:Math.max(0,te.buf-e),te.coyote=te.grounded?.1:Math.max(0,te.coyote-e),te.buf>0&&te.coyote>0&&(te.vy=NS,te.grounded=!1,te.buf=te.coyote=0,Et.emit("dust",te),_t.play("jump")),te.vy=Math.max(-30,te.vy-DS*e),te.x+=te.vx*e,te.y+=te.vy*e,te.z+=te.vz*e;let _=Fh(te.x,te.z,te.y),M=!1;te.vy<=0&&te.y<=_+.02?(!te.grounded&&te.air>.25&&(M=!0),te.y=_,te.vy=0,te.grounded=!0,te.air=0):(te.grounded=!1,te.air+=e);let g=Math.hypot(te.vx,te.vz);g>.6&&(te.yaw=OS(te.yaw,Math.atan2(te.vx,te.vz),16*e)),M&&(te.landT=.2,Et.emit("dust",te),_t.play("land")),te.landT=Math.max(0,te.landT-e),(te.grounded&&g>1.2?((te.sd=(te.sd||0)+g*e)>(g>4.3?2.1:1.3)&&(te.sd=0,window.PartyRushAudio&&window.PartyRushAudio.step(g))):te.sd=.6);let f;te.fin&&te.grounded?f=te.fin:te.lock>0&&te.want==="spawn"?f="spawn":te.grounded?te.actT>0&&g<1?f="interact":te.landT>0&&g<3?f="land":f=g>4.3?"run":g>.6?"walk":"idle":f=te.vy>1&&te.want!=="fall"?"jump":"fall",f!==te.want&&(te.want=f,hi.set(f)),(f==="run"||f==="walk")&&hi.setSpeed(f,Oh(g/(f==="run"?6.5:3),.7,1.3)),hi.group.position.set(te.x,te.y,te.z),hi.group.rotation.y=te.yaw,Uh+=e,Ba&&Uh>=.05&&(Uh=0,PRPerf.due=1)}function HS(e){let t=1-Math.exp(-16*e);for(let i of Fa.values()){let r=i.ch.group;Math.hypot(i.x-r.position.x,i.z-r.position.z)>6?r.position.set(i.x,i.y,i.z):(r.position.x+=(i.x-r.position.x)*t,r.position.y+=(i.y-r.position.y)*t,r.position.z+=(i.z-r.position.z)*t),r.rotation.y+=Bh(i.ry-r.rotation.y)*t}}function Zp(e){Nt.ty+=(te.y-Nt.ty)*(1-Math.exp(-5*e));let t=te.x,i=Nt.ty+1.3,r=te.z,a=Math.cos(Nt.pitch);Xp.fov!==PRC.fov&&(Xp.fov=PRC.fov,Xp.updateProjectionMatrix());let __d=PRC.camDist,__lx=t,__lz=r;if(Nt.lk){let __dx=Nt.lk.x-te.x,__dz=Nt.lk.z-te.z,__D=Math.hypot(__dx,__dz);__D>.6&&(Nt.yaw+=Bh(Math.atan2(-__dx,-__dz)-Nt.yaw)*(1-Math.exp(-7*e)));if(__D>.001){let __L=Math.min(3,__D*.4);__lx=t+__dx/__D*__L;__lz=r+__dz/__D*__L}}Xp.position.lerp(CS.set(t+Math.sin(Nt.yaw)*a*__d,i+Math.sin(Nt.pitch)*__d,r+Math.cos(Nt.yaw)*a*__d),1-Math.exp(-PRC.camFollow*e)),Xp.lookAt(__lx,i,__lz),jp.target.position.set(te.x,te.y,te.z),jp.position.set(te.x+8,te.y+16,te.z+7)}var Xp,jp,Tr,Fa,CS,qp,LS,PS,IS,NS,DS,US,Oh,Bh,OS,Yp,Fh,Nh,Ci,zh,Ba,Ys,hi,Dh,Pn,Uh,te,Nt,Er,$p=ut(()=>{wi();Vs();bh();wn();po();ao();Va();kr();Bp();Ws();Wp();({camera:Xp,sun:jp}=Ht),Tr=new xt,Fa=new Map,CS=new U;Tr.visible=!1;Ht.scene.add(Tr);qp=6.5,LS=42,PS=55,IS=14,NS=9.6,DS=27,US=12.8,Oh=(e,t,i)=>Math.max(t,Math.min(i,e)),Bh=e=>Math.atan2(Math.sin(e),Math.cos(e)),OS=(e,t,i)=>e+Oh(Bh(t-e),-i,i),Yp=(e,t)=>Math.hypot(e,t)<=US?0:-1/0,Fh=Yp,Nh=null,Ci=null,zh=!1,Ba=!1,Ys=0,hi=null,Dh=null,Pn=0,Uh=0,te={x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,grounded:!1,air:0,coyote:0,buf:0,lock:0,landT:0,actT:0,want:"",fin:""},Nt={yaw:Math.PI,pitch:.45,dist:7.2,ty:0};/[?&]debug/.test(location.search)&&(window.__prDbg={get te(){return te},get Fa(){return Fa},get hi(){return hi}}),Ht.onTick(e=>{if(zh){Fa.forEach(t=>t.ch.update(e));let n=1,h=e;if(hi){hi.update(e),n=PRPerf.steps(e),h=e/n;for(let k=1;k<n;k++)zS(h),Ci&&Ci.update(h,te);zS(h),Zp(e),PRPerf.due&&(PRPerf.due=0,PRPerf.sendState(te,Bh(te.yaw),hi.state,Pn,Je))}HS(e),Ci&&Ci.update(h,te)}});Je.on("snap",e=>{for(let[t,i,r,a,n,s]of e.p){let o=Fa.get(t);o&&(o.x=i,o.y=r,o.z=a,o.ry=n,o.ch.state!==s&&o.ch.set(s))}});Je.on("g:respawn",e=>{hi&&(Pn=e.e,Object.assign(te,{x:e.x,y:e.y,z:e.z,vx:0,vy:0,vz:0,grounded:!1,lock:.9,want:"spawn"}),hi.set("spawn",!0),Et.emit("spawn",e),window.PartyRushAudio&&setTimeout(()=>window.PartyRushAudio.play("respawn"),650))});Je.on("p:correct",e=>{Pn=e.e,Object.assign(te,{x:e.x,y:e.y,z:e.z,vx:0,vy:0,vz:0})});["g:cp","g:fall","g:finish","g:spawn","g:collect"].forEach(e=>Je.on(e,t=>{Ci&&Ci.event&&Ci.event(e,t)}));Er={root:Tr,enter:FS,leave:BS,setActive(e){Ba=e},setEpoch(e){Pn=e},debug:()=>({P:te,cam:Nt,info:Ci&&Ci.info})}});var Qp={};Zs(Qp,{view:()=>kS});var kS,ef=ut(()=>{Np();$p();kS={home(){Er.leave(),An.showcase()},lobby(e){Er.leave(),An.show(e,{shift:.2})},results(e,t){Er.leave(),An.show(e,{shift:.2,anim:t})},play(e){return An.hide(),Er.enter(e)},go(){Er.setActive(!0)},setEpoch:e=>Er.setEpoch(e),debug:()=>Er.debug()}});eo();ao();po();Va();kr();Mo();Xa();var Se={me:null,room:null,mode:"home",startAt:0,endsAt:0,goAt:0,cam:{x:0,y:0},jumps:0,acts:0,epoch:0},kh=e=>Se.room&&Se.room.players.find(t=>t.id===e),Fr=(e,t)=>_t.play(e,t),ar=e=>{e!=="results"&&__prStop(),Se.mode=e,document.body.dataset.mode=e,document.body.classList.toggle("playing",e==="play"),gi.show(e==="play"),vc(e),(e==="home"||e==="join")&&tf()};Object.entries(ic).forEach(([e,t])=>_t.register(e,t));var wt=null,tf=()=>{wt&&(Se.mode==="home"||Se.mode==="join"?wt.home():Se.mode==="lobby"&&Se.room&&wt.lobby(Se.room.players))};Promise.resolve().then(()=>(ef(),Qp)).then(e=>{wt=e.view,new URLSearchParams(location.search).has("debug")&&(window.__pr=wt),tf()}).catch(e=>console.warn("3D indispon\xEDvel:",e&&e.message));we("nick").value=localStorage.getItem("pr.nick")||"";we("code").value=tc;we("code").oninput=e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z]/g,"")};document.querySelectorAll("[data-go]").forEach(e=>{e.onclick=()=>{_t.unlock(),Fr("click"),e.dataset.go==="join"&&Mc(),ar(e.dataset.go)}});var rf=()=>{we("snd").firstElementChild.src=Fn(`assets/ui/${_t.muted?"sound_disabled":"sound"}.png`)};we("snd").onclick=()=>{_t.unlock(),PRSettings.set("sound",!PRC.sound)};PRSettings.on(k=>{k==="sound"&&(_t.muted!==!PRC.sound&&_t.setMuted(!PRC.sound),rf())});rf();window.__prServerUrl=()=>Je.url;var GS={online:"Online",connecting:"Conectando\u2026",offline:"Sem conex\xE3o"},Hh=!1;Je.on("net:status",e=>{e==="online"&&(Hh=!0);let t=e==="offline"&&!Hh;we("conn").dataset.s=t?"connecting":e,we("conn").textContent=t?"Conectando\u2026 (servidor acordando?)":GS[e],Se.room&&e==="offline"&&$t("Reconectando\u2026")});setTimeout(()=>{!Hh&&Je.url&&$t("Servidor gratuito acordando: pode levar at\xE9 1 minuto")},8e3);async function af(e){let t=we("nick").value.trim()||"Jogador",i=we("code").value.trim();if(e==="join"&&i.length!==4)return $t("Digite o c\xF3digo de 4 letras");localStorage.setItem("pr.nick",t),_t.unlock(),we("create").disabled=we("join").disabled=!0;let r=await Je.call(e==="create"?"room:create":"room:join",{nick:t,code:i,character:localStorage.getItem("pr.char")||void 0});if(we("create").disabled=we("join").disabled=!1,!r.ok)return $t(Dn[r.error]||"Erro: "+r.error);Se.me=r.me,Se.room=r.state,Se.epoch=r.epoch||0,Je.setSession({code:r.code,token:r.token}),ar("lobby"),Gh()}we("create").onclick=()=>af("create");we("join").onclick=()=>af("join");var __prGM={corrida:["\u{1F3D4}\uFE0F","#74c0fc","Plataformas"],obstaculos:["\u{1F300}","#ffa94d","Obst\xE1culos"],cristais:["\u{1F48E}","#da77f2","Coleta"],bola:["\u26BD","#69db7c","Times"]},__prTm=0;function __prStop(){clearInterval(__prTm),__prTm=0}function __prCat(e,t){let g=e.minigames.filter(a=>a.implemented!==!1),p=Array.isArray(e.pick)?e.pick:g.map(a=>a.id);we("mg").innerHTML=g.map(a=>{let m=__prGM[a.id]||["\u{1F3AE}","#ffb84a","Minijogo"],o=p.includes(a.id),d=Math.round(a.durationMs/1e3);return`<button type="button" class="game${o?" on":""}" data-g="${a.id}" style="--g:${m[1]}" title="${or(a.name)} \xB7 ${Math.floor(d/60)}:${String(d%60).padStart(2,"0")} \u2014 ${or(a.desc)}" aria-pressed="${o}"${t?"":" disabled"}><i>${m[0]}</i><span>${or(a.name)}</span></button>`}).join(""),we("mgCount").textContent=t?`${p.length} de ${g.length} na partida`:`${p.length} na partida`}function __prNext(e){__prStop();let n=we("resNote"),b=we("resBar"),m=e.next&&__prGM[e.next.id],z=e.nextAt||0,l=e.last?"Resultado final em":e.next?`Pr\xF3ximo: ${m?m[0]+" ":""}${e.next.name} \xB7 em`:"Pr\xF3ximo minijogo em",k=()=>{n.textContent=z?`${l} ${Math.max(0,Math.ceil((z-Je.serverNow())/1e3))}s`:e.last?"Calculando o campe\xE3o\u2026":"Pr\xF3ximo minijogo em instantes\u2026"};k(),__prTm=setInterval(k,250);let s=z?Math.max(0,z-Je.serverNow()):0;b.style.transition="none",b.style.transform="scaleX(1)",b.offsetWidth,b.style.transition=`transform ${s}ms linear`,b.style.transform="scaleX(0)"}function Gh(){let e=Se.room,t=e.hostId===Se.me,i=kh(Se.me),r=we("mg");we("roomCode").textContent=e.code,we("players").innerHTML=[0,1,2,3].map(a=>{let n=e.players.find(s=>s.slot===a);return n?`<div class="pcard" style="--c:${n.color}"><div class="av">${or(n.nick[0].toUpperCase())}</div><div class="nm">${or(n.nick)}${n.host?" \u{1F451}":""}</div><small>${Qs[n.character]}${n.connected?"":" \xB7 offline"}</small><b>${n.total} pts</b></div>`:'<div class="pcard empty"><span>Aguardando\u2026</span></div>'}).join(""),we("chars").innerHTML=rc.map(a=>{let n=e.players.find(s=>s.character===a);return`<button class="chip${i&&i.character===a?" on":""}" data-c="${a}"${n&&n!==i?" disabled":""}>${Qs[a]}</button>`}).join(""),we("hostBox").hidden=!t,we("waitMsg").hidden=t,we("waitMsg").textContent=`Aguardando o anfitri\xE3o iniciar \xB7 ${e.totalRounds} rodada${e.totalRounds>1?"s":""}`,__prCat(e,t),we("rounds").textContent=e.totalRounds,we("rMinus").disabled=e.totalRounds<=1,we("rPlus").disabled=e.totalRounds>=8,wt&&wt.lobby(e.players)}we("chars").onclick=async e=>{let t=e.target.closest(".chip");if(!t||t.disabled)return;Fr("click");let i=await Je.call("player:character",{character:t.dataset.c});i.ok?localStorage.setItem("pr.char",t.dataset.c):$t(Dn[i.error]||i.error)};we("mg").onclick=async e=>{let b=e.target.closest(".game");if(!b||b.disabled||!Se.room)return;let g=b.dataset.g,p=Array.isArray(Se.room.pick)?[...Se.room.pick]:Se.room.minigames.map(a=>a.id);if(p.includes(g)){if(p.length<=1)return $t("Deixe pelo menos um minijogo");p=p.filter(a=>a!==g)}else p.push(g);let r=await Je.call("lobby:setup",{games:p});r.ok||$t(Dn[r.error]||r.error)};we("rMinus").onclick=()=>Je.call("lobby:setup",{rounds:Se.room.totalRounds-1});we("rPlus").onclick=()=>Je.call("lobby:setup",{rounds:Se.room.totalRounds+1});we("start").onclick=async()=>{_t.unlock();let e=await Je.call("round:start",{});e.ok||$t(Dn[e.error]||e.error)};we("invite").onclick=()=>Sc(Se.room.code);var nf=async()=>{await Je.call("room:leave",{}),Je.setSession(null),Se.room=Se.me=null,ar("join")};we("leave").onclick=nf;we("leave2").onclick=nf;we("again").onclick=()=>Je.call("festival:restart",{});Je.on("room:state",e=>{Se.me&&(e.phase==="lobby"&&((o,n)=>{o&&n>o?Fr("join"):o&&n<o&&Fr("leave")})(Se.room&&Se.room.players?Se.room.players.length:0,e.players?e.players.length:0),Se.room=e,e.phase==="lobby"&&(Se.mode!=="lobby"&&ar("lobby"),Gh()),e.phase==="final"&&(we("again").hidden=e.hostId!==Se.me,we("finalWait").hidden=e.hostId===Se.me))});function sf(e,t){Se.startAt=e.startAt,Se.endsAt=t?e.endsAt:0,Se.cam={x:0,y:0},Se.jumps=Se.acts=0,we("gname").textContent=`Rodada ${e.round}/${e.totalRounds} \xB7 ${e.game.name}`,we("timer").textContent=Math.round(e.game.durationMs/1e3),we("big").textContent="",we("gdesc").textContent=e.game.desc,we("gdesc").hidden=t,wt&&wt.play({blueprint:e.blueprint,players:Se.room.players,me:Se.me,active:t,positions:e.positions,epoch:Se.epoch,snapshot:e.snapshot}),ar("play"),xc()}Je.on("round:countdown",e=>{e.epochs&&typeof e.epochs[Se.me]=="number"&&(Se.epoch=e.epochs[Se.me]),sf(e,!1)});Je.on("round:go",e=>{Se.endsAt=e.endsAt,Se.goAt=Date.now(),we("big").textContent="VAI!",we("gdesc").hidden=!0,wt&&wt.go(),Fr("go")});setInterval(()=>{if(Se.mode!=="play"||document.hidden)return;let e=Je.serverNow();if(Se.endsAt){let n=Math.max(0,Math.ceil((Se.endsAt-e)/1e3));PRPerf.txt("timer",n),Date.now()-Se.goAt>900&&PRPerf.txt("big",""),n!==Se.__tn&&(Se.__tn>n&&n>0&&n<=5&&Fr("tick"),Se.__tn=n)}else{let n=Math.max(0,Math.ceil((Se.startAt-e)/1e3));Se.__tn=99,PRPerf.txt("big",n||""),n!==Se.__cn&&(n>0&&n<=3&&Fr("count"),Se.__cn=n)}},100);(function e(){if(Se.mode==="play"&&!wt){let t=gi.move,i=gi.consumeLook();Se.cam.x+=i.dx,Se.cam.y+=i.dy,gi.consumeJump()&&Se.jumps++,gi.consumeAction()&&Se.acts++,we("dbg").textContent=`mover ${t.x.toFixed(2)} ${t.y.toFixed(2)} \xB7 pulos ${Se.jumps} \xB7 a\xE7\xF5es ${Se.acts} \xB7 c\xE2mera ${Math.round(Se.cam.x)},${Math.round(Se.cam.y)}`}wt||requestAnimationFrame(e)})();function of(e){let t=Se.room&&Se.room.minigames.find(i=>i.id===e.game);if(we("resGame").textContent=t?t.name:"",we("resTitle").textContent=`Rodada ${e.round} de ${e.totalRounds} conclu\xEDda`,we("rankList").innerHTML=e.ranking.map(i=>{let r=kh(i.id);return`<li style="--c:${r?r.color:"#999"}"><span class="pos">${i.rank}\xBA</span><span class="nm">${or(i.nick)}</span><b>+${i.points}</b><small>${i.total} pts</small></li>`}).join(""),ar("results"),__prNext(e),wt){let i=Math.max(...e.ranking.map(a=>a.rank)),r={};e.ranking.forEach(a=>{r[a.id]=a.rank===1?"win":e.ranking.length>2&&a.rank===i?"lose":"idle"}),wt.results(Se.room.players.map(a=>({...a,total:(e.ranking.find(n=>n.id===a.id)||a).total})),r)}Fr("end"),e.ranking[0]&&e.ranking[0].id===Se.me?(Et.emit("confetti",null,{count:80}),setTimeout(()=>Fr("win"),900)):setTimeout(()=>Fr("result"),900)}function lf(e){let t=i=>(kh(i)||{nick:"?"}).nick;if(we("champ").textContent="\u{1F3C6} "+e.champions.map(t).join(" & "),we("standings").innerHTML=e.standings.map(i=>`<li style="--c:${i.color}"><span class="pos">${i.pos}\xBA</span><span class="nm">${or(i.nick)}</span><b>${i.total} pts</b></li>`).join(""),we("again").hidden=Se.room.hostId!==Se.me,we("finalWait").hidden=Se.room.hostId===Se.me,ar("final"),Et.emit("confetti"),Fr("champion"),wt){let i={};e.standings.forEach(r=>{i[r.id]=e.champions.includes(r.id)?"win":"idle"}),wt.results(Se.room.players.map(r=>({...r,total:(e.standings.find(a=>a.id===r.id)||r).total})),i)}}Je.on("round:results",of);Je.on("festival:final",lf);Je.on("net:rejoined",e=>{Se.me=e.me,Se.room=e.state,Se.epoch=e.epoch||0,wt&&wt.setEpoch(Se.epoch);let t=e.sync;$t("Reconectado!"),t.phase==="lobby"?(ar("lobby"),Gh()):t.phase==="countdown"||t.phase==="playing"?sf(t,t.phase==="playing"):t.phase==="results"?of(t.results):t.phase==="final"&&lf(t.final)});ar("home");Je.connect().then(e=>{e||(we("conn").textContent="Abra o jogo por um servidor web (veja o README)")});})();
+void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(vC, vA * (1.0 - r * 2.5)); }`}),Vp=new hh(Oa,Gp);Vp.frustumCulled=!1,Vp.visible=!1;Ht.scene.add(Vp);Ph=0,Xs=new Ae;Ht.onTick(e=>{if(!PRPerf.pAlive&&!PRPerf.pDirty)return;Gp.uniforms.uScale.value=Ht.renderer.domElement.height/.69;let n=0;for(let t=0;t<rr;t++){if(js[t]<=0){Ih[t]&&(Ih[t]=0);continue}n++,js[t]-=e,Cn[t*3+1]-=9*e,Ln[t*3]+=Cn[t*3]*e,Ln[t*3+1]+=Cn[t*3+1]*e,Ln[t*3+2]+=Cn[t*3+2]*e,Ih[t]=Math.max(0,js[t]/Hp[t])}let a=Oa.attributes;a.position.needsUpdate=a.aAlpha.needsUpdate=!0,PRPerf.pDirty&&(a.aCol.needsUpdate=a.aSize.needsUpdate=!0),PRPerf.pAlive=n,PRPerf.pDirty=0,Vp.visible=n>0});Et.define("collect",(e,t)=>qs(e,16,t.color||"#ffe066",3.2,4,.22,.7));Et.define("checkpoint",e=>qs(e,22,"#ffd43b",3,5,.26,.9));Et.define("dust",e=>qs(e,6,"#fff4d8",1.6,1.1,.3,.45));Et.define("spawn",e=>qs(e,20,"#bfe9ff",2.4,3.5,.32,.8))});function Kp(){Fa.forEach(e=>e.ch.remove()),Fa.clear(),hi&&hi.remove(),hi=null}function Jp(){Ci&&(Ci.dispose(),Ci=null)}async function FS({blueprint:e,players:t,me:i,active:r,positions:a,epoch:n,snapshot:s}){let o=++Ys;PRPerf.freeze(3e3),Kp(),Jp(),zh=!0,Ba=!!r,Dh=i,te.fin="",n!==void 0&&(Pn=n),Tr.visible=!0,Ht.setShift(0),Fh=Yp;let l=Fp[e.type];if(l){let h=await l.build({root:Tr,blueprint:e,snapshot:s,players:t,me:Dh,P:te,net:Je,setGround:c=>{Fh=c},isActive:()=>Ba,lockLocal:c=>{te.fin=c}});if(o!==Ys){h.dispose();return}Ci=h}else Nh||(Nh=Ua(7,{keepClear:(h,c)=>Math.hypot(h,c)<5}).then(h=>{Tr.add(h)})),await Nh;for(let h of t){let c=a&&a.find(u=>u.id===h.id)||e.spawns[h.slot]||{x:0,y:1,z:0,ry:0},d=await Da.create(h.character,{nick:h.nick,color:h.color});if(o!==Ys)return;d.group.position.set(c.x,c.y,c.z),Tr.add(d.group),h.id===Dh?(hi=d,Object.assign(te,{x:c.x,y:c.y,z:c.z,vx:0,vy:0,vz:0,yaw:c.ry||0,grounded:!1,air:0,lock:0,landT:0,actT:0,want:""}),Nt.yaw=Math.PI,Nt.ty=c.y,Zp(1)):Fa.set(h.id,{ch:d,x:c.x,y:c.y,z:c.z,ry:c.ry||0})}Ht.ready()}function BS(){Ys++,zh=!1,Ba=!1,Tr.visible=!1,Kp(),Jp(),yr.clear()}function zS(e){let t=gi.consumeLook(),i=gi.consumeJump(),r=gi.consumeAction();Nt.lk||(Nt.yaw-=t.dx*.0055*PRC.camSens),Nt.pitch=Oh(Nt.pitch+t.dy*.004*PRC.camSens*(PRC.invertY?-1:1),.1,1.2);let a=Ba&&te.lock<=0&&!te.fin,n=a?gi.move:PRPerf.z0;te.lock=Math.max(0,te.lock-e),te.actT=Math.max(0,te.actT-e),a&&r&&te.grounded&&(te.actT=.9,te.attackCount=(te.attackCount||0)+1,window.PartyRushAudio&&window.PartyRushAudio.play(te.attackCount%3===0?"finisher":te.attackCount%2===0?"punch":"kick"));let s=Math.sin(Nt.yaw),o=Math.cos(Nt.yaw),l=(-s*n.y+o*n.x)*qp,h=(-o*n.y-s*n.x)*qp,c=(te.grounded?n.x||n.y?LS:PS:IS)*e,d=l-te.vx,u=h-te.vz,p=Math.hypot(d,u);p>c&&(d*=c/p,u*=c/p),te.vx+=d,te.vz+=u,te.buf=a&&i?.12:Math.max(0,te.buf-e),te.coyote=te.grounded?.1:Math.max(0,te.coyote-e),te.buf>0&&te.coyote>0&&(te.vy=NS,te.grounded=!1,te.buf=te.coyote=0,Et.emit("dust",te),_t.play("jump")),te.vy=Math.max(-30,te.vy-DS*e),te.x+=te.vx*e,te.y+=te.vy*e,te.z+=te.vz*e;let _=Fh(te.x,te.z,te.y),M=!1;te.vy<=0&&te.y<=_+.02?(!te.grounded&&te.air>.25&&(M=!0),te.y=_,te.vy=0,te.grounded=!0,te.air=0):(te.grounded=!1,te.air+=e);let g=Math.hypot(te.vx,te.vz);g>.6&&(te.yaw=OS(te.yaw,Math.atan2(te.vx,te.vz),16*e)),M&&(te.landT=.2,Et.emit("dust",te),_t.play("land")),te.landT=Math.max(0,te.landT-e),(te.grounded&&g>1.2?((te.sd=(te.sd||0)+g*e)>(g>4.3?2.1:1.3)&&(te.sd=0,window.PartyRushAudio&&window.PartyRushAudio.step(g))):te.sd=.6);let f;te.fin&&te.grounded?f=te.fin:te.lock>0&&te.want==="spawn"?f="spawn":te.grounded?te.actT>0&&g<1?f="interact":te.landT>0&&g<3?f="land":f=g>4.3?"run":g>.6?"walk":"idle":f=te.vy>1&&te.want!=="fall"?"jump":"fall",f!==te.want&&(te.want=f,hi.set(f)),(f==="run"||f==="walk")&&hi.setSpeed(f,Oh(g/(f==="run"?6.5:3),.7,1.3)),hi.group.position.set(te.x,te.y,te.z),hi.group.rotation.y=te.yaw,Uh+=e,Ba&&Uh>=.05&&(Uh=0,PRPerf.due=1)}function HS(e){let t=1-Math.exp(-16*e);for(let i of Fa.values()){let r=i.ch.group;Math.hypot(i.x-r.position.x,i.z-r.position.z)>6?r.position.set(i.x,i.y,i.z):(r.position.x+=(i.x-r.position.x)*t,r.position.y+=(i.y-r.position.y)*t,r.position.z+=(i.z-r.position.z)*t),r.rotation.y+=Bh(i.ry-r.rotation.y)*t}}function Zp(e){Nt.ty+=(te.y-Nt.ty)*(1-Math.exp(-5*e));let t=te.x,i=Nt.ty+1.3,r=te.z,a=Math.cos(Nt.pitch);Xp.fov!==PRC.fov&&(Xp.fov=PRC.fov,Xp.updateProjectionMatrix());let __d=PRC.camDist,__lx=t,__lz=r;if(Nt.lk){let __dx=Nt.lk.x-te.x,__dz=Nt.lk.z-te.z,__D=Math.hypot(__dx,__dz);__D>.6&&(Nt.yaw+=Bh(Math.atan2(-__dx,-__dz)-Nt.yaw)*(1-Math.exp(-7*e)));if(__D>.001){let __L=Math.min(3,__D*.4);__lx=t+__dx/__D*__L;__lz=r+__dz/__D*__L}}Xp.position.lerp(CS.set(t+Math.sin(Nt.yaw)*a*__d,i+Math.sin(Nt.pitch)*__d,r+Math.cos(Nt.yaw)*a*__d),1-Math.exp(-PRC.camFollow*e)),Xp.lookAt(__lx,i,__lz),jp.target.position.set(te.x,te.y,te.z),jp.position.set(te.x+8,te.y+16,te.z+7)}var Xp,jp,Tr,Fa,CS,qp,LS,PS,IS,NS,DS,US,Oh,Bh,OS,Yp,Fh,Nh,Ci,zh,Ba,Ys,hi,Dh,Pn,Uh,te,Nt,Er,$p=ut(()=>{wi();Vs();bh();wn();po();ao();Va();kr();Bp();Ws();Wp();({camera:Xp,sun:jp}=Ht),Tr=new xt,Fa=new Map,CS=new U;Tr.visible=!1;Ht.scene.add(Tr);qp=6.5,LS=42,PS=55,IS=14,NS=9.6,DS=27,US=12.8,Oh=(e,t,i)=>Math.max(t,Math.min(i,e)),Bh=e=>Math.atan2(Math.sin(e),Math.cos(e)),OS=(e,t,i)=>e+Oh(Bh(t-e),-i,i),Yp=(e,t)=>Math.hypot(e,t)<=US?0:-1/0,Fh=Yp,Nh=null,Ci=null,zh=!1,Ba=!1,Ys=0,hi=null,Dh=null,Pn=0,Uh=0,te={x:0,y:0,z:0,vx:0,vy:0,vz:0,yaw:0,grounded:!1,air:0,coyote:0,buf:0,lock:0,landT:0,actT:0,want:"",fin:""},Nt={yaw:Math.PI,pitch:.45,dist:7.2,ty:0};/[?&]debug/.test(location.search)&&(window.__prDbg={get te(){return te},get Fa(){return Fa},get hi(){return hi}}),Ht.onTick(e=>{if(zh){Fa.forEach(t=>t.ch.update(e));let n=1,h=e;if(hi){hi.update(e),n=PRPerf.steps(e),h=e/n;for(let k=1;k<n;k++)zS(h),Ci&&Ci.update(h,te);zS(h),Zp(e),PRPerf.due&&(PRPerf.due=0,PRPerf.sendState(te,Bh(te.yaw),hi.state,Pn,Je))}HS(e),Ci&&Ci.update(h,te)}});Je.on("snap",e=>{for(let[t,i,r,a,n,s]of e.p){let o=Fa.get(t);o&&(o.x=i,o.y=r,o.z=a,o.ry=n,o.ch.state!==s&&o.ch.set(s))}});Je.on("g:respawn",e=>{hi&&(Pn=e.e,Object.assign(te,{x:e.x,y:e.y,z:e.z,vx:0,vy:0,vz:0,grounded:!1,lock:.9,want:"spawn"}),hi.set("spawn",!0),Et.emit("spawn",e),window.PartyRushAudio&&setTimeout(()=>window.PartyRushAudio.play("respawn"),650))});Je.on("p:correct",e=>{Pn=e.e,Object.assign(te,{x:e.x,y:e.y,z:e.z,vx:0,vy:0,vz:0})});["g:cp","g:fall","g:finish","g:spawn","g:collect"].forEach(e=>Je.on(e,t=>{Ci&&Ci.event&&Ci.event(e,t)}));Er={root:Tr,enter:FS,leave:BS,setActive(e){Ba=e},setEpoch(e){Pn=e},debug:()=>({P:te,cam:Nt,info:Ci&&Ci.info})}});var Qp={};Zs(Qp,{view:()=>kS});var kS,ef=ut(()=>{Np();$p();kS={home(){Er.leave(),An.showcase()},lobby(e){Er.leave(),An.show(e,{shift:0})},results(e,t){Er.leave(),An.show(e,{shift:.2,anim:t})},play(e){return An.hide(),Er.enter(e)},go(){Er.setActive(!0)},setEpoch:e=>Er.setEpoch(e),debug:()=>Er.debug()}});eo();ao();po();Va();kr();Mo();Xa();var Se={me:null,room:null,mode:"home",startAt:0,endsAt:0,goAt:0,cam:{x:0,y:0},jumps:0,acts:0,epoch:0},kh=e=>Se.room&&Se.room.players.find(t=>t.id===e),Fr=(e,t)=>_t.play(e,t),ar=e=>{e!=="results"&&__prStop(),Se.mode=e,document.body.dataset.mode=e,document.body.classList.toggle("playing",e==="play"),gi.show(e==="play"),vc(e),(e==="home"||e==="join")&&tf()};Object.entries(ic).forEach(([e,t])=>_t.register(e,t));var wt=null,tf=()=>{wt&&(Se.mode==="home"||Se.mode==="join"?wt.home():Se.mode==="lobby"&&wt.lobby(Se.room?Se.room.players:window.PRHub.localPlayers()))};Promise.resolve().then(()=>(ef(),Qp)).then(e=>{wt=e.view,new URLSearchParams(location.search).has("debug")&&(window.__pr=wt),tf()}).catch(e=>console.warn("3D indispon\xEDvel:",e&&e.message));we("nick").value=localStorage.getItem("pr.nick")||"";we("code").value=tc;we("code").oninput=e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z]/g,"")};document.querySelectorAll("[data-go]").forEach(e=>{e.onclick=()=>{_t.unlock(),Fr("click"),ar(e.dataset.go),e.dataset.go==="lobby"&&(Mc(),window.PRHub&&PRHub.enter())}});var rf=()=>{we("snd").firstElementChild.src=Fn(`assets/ui/${_t.muted?"sound_disabled":"sound"}.png`)};we("snd").onclick=()=>{_t.unlock(),PRSettings.set("sound",!PRC.sound)};PRSettings.on(k=>{k==="sound"&&(_t.muted!==!PRC.sound&&_t.setMuted(!PRC.sound),rf())});rf();window.__prServerUrl=()=>Je.url;var GS={online:"Online",connecting:"Conectando\u2026",offline:"Sem conex\xE3o"},Hh=!1;Je.on("net:status",e=>{e==="online"&&(Hh=!0);let t=e==="offline"&&!Hh;we("conn").dataset.s=t?"connecting":e,we("conn").textContent=t?"Conectando\u2026 (servidor acordando?)":GS[e],Se.room&&e==="offline"&&$t("Reconectando\u2026")});setTimeout(()=>{!Hh&&Je.url&&$t("Servidor gratuito acordando: pode levar at\xE9 1 minuto")},8e3);async function af(e){let t=we("nick").value.trim()||"Jogador",i=we("code").value.trim();if(e==="join"&&i.length!==4)return $t("Digite o c\xF3digo de 4 letras");localStorage.setItem("pr.nick",t),_t.unlock(),we("create").disabled=we("join").disabled=!0;let r=await Je.call(e==="create"?"room:create":"room:join",{nick:t,code:i,character:localStorage.getItem("pr.char")||void 0});if(we("create").disabled=we("join").disabled=!1,!r.ok)return $t(Dn[r.error]||"Erro: "+r.error);Se.me=r.me,Se.room=r.state,Se.epoch=r.epoch||0,Je.setSession({code:r.code,token:r.token}),ar("lobby"),Gh()}we("create").onclick=()=>af("create");we("join").onclick=()=>af("join");var __prGM={corrida:["\u{1F3D4}\uFE0F","#74c0fc","Plataformas"],obstaculos:["\u{1F300}","#ffa94d","Obst\xE1culos"],cristais:["\u{1F48E}","#da77f2","Coleta"],bola:["\u26BD","#69db7c","Times"]},__prTm=0;function __prStop(){clearInterval(__prTm),__prTm=0}function __prCat(e,t){let g=e.minigames.filter(a=>a.implemented!==!1),p=Array.isArray(e.pick)?e.pick:g.map(a=>a.id);we("mg").innerHTML=g.map(a=>{let m=__prGM[a.id]||["\u{1F3AE}","#ffb84a","Minijogo"],o=p.includes(a.id),d=Math.round(a.durationMs/1e3);return`<button type="button" class="game${o?" on":""}" data-g="${a.id}" style="--g:${m[1]}" title="${or(a.name)} \xB7 ${Math.floor(d/60)}:${String(d%60).padStart(2,"0")} \u2014 ${or(a.desc)}" aria-pressed="${o}"${t?"":" disabled"}><i>${m[0]}</i><span>${or(a.name)}</span></button>`}).join(""),we("mgCount").textContent=t?`${p.length} de ${g.length} na partida`:`${p.length} na partida`}function __prNext(e){__prStop();let n=we("resNote"),b=we("resBar"),m=e.next&&__prGM[e.next.id],z=e.nextAt||0,l=e.last?"Resultado final em":e.next?`Pr\xF3ximo: ${m?m[0]+" ":""}${e.next.name} \xB7 em`:"Pr\xF3ximo minijogo em",k=()=>{n.textContent=z?`${l} ${Math.max(0,Math.ceil((z-Je.serverNow())/1e3))}s`:e.last?"Calculando o campe\xE3o\u2026":"Pr\xF3ximo minijogo em instantes\u2026"};k(),__prTm=setInterval(k,250);let s=z?Math.max(0,z-Je.serverNow()):0;b.style.transition="none",b.style.transform="scaleX(1)",b.offsetWidth,b.style.transition=`transform ${s}ms linear`,b.style.transform="scaleX(0)"}function Gh(){let e=Se.room,t=e.hostId===Se.me,i=kh(Se.me),r=we("mg");we("roomCode").textContent=e.code,we("players").innerHTML=[0,1,2,3].map(a=>{let n=e.players.find(s=>s.slot===a);return n?`<div class="pcard" style="--c:${n.color}"><div class="av">${or(n.nick[0].toUpperCase())}</div><div class="nm">${or(n.nick)}${n.host?" \u{1F451}":""}</div><small>${Qs[n.character]}${n.connected?"":" \xB7 offline"}</small><b>${n.total} pts</b></div>`:'<div class="pcard empty"><span>Aguardando\u2026</span></div>'}).join(""),we("chars").innerHTML=rc.map(a=>{let n=e.players.find(s=>s.character===a);return`<button class="chip${i&&i.character===a?" on":""}" data-c="${a}"${n&&n!==i?" disabled":""}>${Qs[a]}</button>`}).join(""),we("hostBox").hidden=!t,we("waitMsg").hidden=t,we("waitMsg").textContent=`Aguardando o anfitri\xE3o iniciar \xB7 ${e.totalRounds} rodada${e.totalRounds>1?"s":""}`,__prCat(e,t),we("rounds").textContent=e.totalRounds,we("rMinus").disabled=e.totalRounds<=1,we("rPlus").disabled=e.totalRounds>=8,wt&&wt.lobby(e.players),window.PRHub&&PRHub.onRoom(e,Se.me)}we("chars").onclick=async e=>{let t=e.target.closest(".chip");if(!t||t.disabled)return;Fr("click");let i=await Je.call("player:character",{character:t.dataset.c});i.ok?localStorage.setItem("pr.char",t.dataset.c):$t(Dn[i.error]||i.error)};we("mg").onclick=async e=>{let b=e.target.closest(".game");if(!b||b.disabled||!Se.room)return;let g=b.dataset.g,p=Array.isArray(Se.room.pick)?[...Se.room.pick]:Se.room.minigames.map(a=>a.id);if(p.includes(g)){if(p.length<=1)return $t("Deixe pelo menos um minijogo");p=p.filter(a=>a!==g)}else p.push(g);let r=await Je.call("lobby:setup",{games:p});r.ok||$t(Dn[r.error]||r.error)};we("rMinus").onclick=()=>Je.call("lobby:setup",{rounds:Se.room.totalRounds-1});we("rPlus").onclick=()=>Je.call("lobby:setup",{rounds:Se.room.totalRounds+1});we("start").onclick=async()=>{_t.unlock();let e=await Je.call("round:start",{});e.ok||$t(Dn[e.error]||e.error)};we("invite").onclick=()=>Sc(Se.room.code);var nf=async()=>{await Je.call("room:leave",{}),Je.setSession(null),Se.room=Se.me=null,ar("lobby"),window.PRHub&&PRHub.enter()};we("leave").onclick=nf;we("leave2").onclick=nf;we("again").onclick=()=>Je.call("festival:restart",{});Je.on("room:state",e=>{Se.me&&(e.phase==="lobby"&&((o,n)=>{o&&n>o?Fr("join"):o&&n<o&&Fr("leave")})(Se.room&&Se.room.players?Se.room.players.length:0,e.players?e.players.length:0),Se.room=e,e.phase==="lobby"&&(Se.mode!=="lobby"&&ar("lobby"),Gh()),e.phase==="final"&&(we("again").hidden=e.hostId!==Se.me,we("finalWait").hidden=e.hostId===Se.me))});function sf(e,t){Se.startAt=e.startAt,Se.endsAt=t?e.endsAt:0,Se.cam={x:0,y:0},Se.jumps=Se.acts=0,we("gname").textContent=`Rodada ${e.round}/${e.totalRounds} \xB7 ${e.game.name}`,we("timer").textContent=Math.round(e.game.durationMs/1e3),we("big").textContent="",we("gdesc").textContent=e.game.desc,we("gdesc").hidden=t,wt&&wt.play({blueprint:e.blueprint,players:Se.room.players,me:Se.me,active:t,positions:e.positions,epoch:Se.epoch,snapshot:e.snapshot}),ar("play"),xc()}Je.on("round:countdown",e=>{e.epochs&&typeof e.epochs[Se.me]=="number"&&(Se.epoch=e.epochs[Se.me]),sf(e,!1)});Je.on("round:go",e=>{Se.endsAt=e.endsAt,Se.goAt=Date.now(),we("big").textContent="VAI!",we("gdesc").hidden=!0,wt&&wt.go(),Fr("go")});setInterval(()=>{if(Se.mode!=="play"||document.hidden)return;let e=Je.serverNow();if(Se.endsAt){let n=Math.max(0,Math.ceil((Se.endsAt-e)/1e3));PRPerf.txt("timer",n),Date.now()-Se.goAt>900&&PRPerf.txt("big",""),n!==Se.__tn&&(Se.__tn>n&&n>0&&n<=5&&Fr("tick"),Se.__tn=n)}else{let n=Math.max(0,Math.ceil((Se.startAt-e)/1e3));Se.__tn=99,PRPerf.txt("big",n||""),n!==Se.__cn&&(n>0&&n<=3&&Fr("count"),Se.__cn=n)}},100);(function e(){if(Se.mode==="play"&&!wt){let t=gi.move,i=gi.consumeLook();Se.cam.x+=i.dx,Se.cam.y+=i.dy,gi.consumeJump()&&Se.jumps++,gi.consumeAction()&&Se.acts++,we("dbg").textContent=`mover ${t.x.toFixed(2)} ${t.y.toFixed(2)} \xB7 pulos ${Se.jumps} \xB7 a\xE7\xF5es ${Se.acts} \xB7 c\xE2mera ${Math.round(Se.cam.x)},${Math.round(Se.cam.y)}`}wt||requestAnimationFrame(e)})();function of(e){let t=Se.room&&Se.room.minigames.find(i=>i.id===e.game);if(we("resGame").textContent=t?t.name:"",we("resTitle").textContent=`Rodada ${e.round} de ${e.totalRounds} conclu\xEDda`,we("rankList").innerHTML=e.ranking.map(i=>{let r=kh(i.id);return`<li style="--c:${r?r.color:"#999"}"><span class="pos">${i.rank}\xBA</span><span class="nm">${or(i.nick)}</span><b>+${i.points}</b><small>${i.total} pts</small></li>`}).join(""),ar("results"),__prNext(e),wt){let i=Math.max(...e.ranking.map(a=>a.rank)),r={};e.ranking.forEach(a=>{r[a.id]=a.rank===1?"win":e.ranking.length>2&&a.rank===i?"lose":"idle"}),wt.results(Se.room.players.map(a=>({...a,total:(e.ranking.find(n=>n.id===a.id)||a).total})),r)}Fr("end"),e.ranking[0]&&e.ranking[0].id===Se.me?(Et.emit("confetti",null,{count:80}),setTimeout(()=>Fr("win"),900)):setTimeout(()=>Fr("result"),900)}function lf(e){let t=i=>(kh(i)||{nick:"?"}).nick;if(we("champ").textContent="\u{1F3C6} "+e.champions.map(t).join(" & "),we("standings").innerHTML=e.standings.map(i=>`<li style="--c:${i.color}"><span class="pos">${i.pos}\xBA</span><span class="nm">${or(i.nick)}</span><b>${i.total} pts</b></li>`).join(""),we("again").hidden=Se.room.hostId!==Se.me,we("finalWait").hidden=Se.room.hostId===Se.me,ar("final"),Et.emit("confetti"),Fr("champion"),wt){let i={};e.standings.forEach(r=>{i[r.id]=e.champions.includes(r.id)?"win":"idle"}),wt.results(Se.room.players.map(r=>({...r,total:(e.standings.find(a=>a.id===r.id)||r).total})),i)}}Je.on("round:results",of);Je.on("festival:final",lf);Je.on("net:rejoined",e=>{Se.me=e.me,Se.room=e.state,Se.epoch=e.epoch||0,wt&&wt.setEpoch(Se.epoch);let t=e.sync;$t("Reconectado!"),t.phase==="lobby"?(ar("lobby"),Gh()):t.phase==="countdown"||t.phase==="playing"?sf(t,t.phase==="playing"):t.phase==="results"?of(t.results):t.phase==="final"&&lf(t.final)});window.PRApp={net:Je,state:Se,go:ar,render:Gh,toast:$t,play:Fr,share:Sc,get view(){return wt},refresh3d:tf,CHARS:rc,CHAR_NAMES:Qs,ERR:Dn};window.PRHub&&PRHub.init(window.PRApp);ar("home");Je.connect().then(e=>{e||(we("conn").textContent="Abra o jogo por um servidor web (veja o README)")});})();
 
 /* PARTY RUSH AUDIO ENGINE — sons gravados (CC0 / domínio público) embutidos em #pr-audio-data
    Nenhum som é sintetizado nem gerado por IA. Créditos completos no comentário "CRÉDITOS DE ÁUDIO", no fim deste arquivo. */
