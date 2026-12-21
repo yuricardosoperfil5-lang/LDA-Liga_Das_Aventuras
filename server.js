@@ -1,5 +1,12 @@
 // LDA — Liga das Aventuras: servidor em arquivo único (gerado por 'npm run single'). Requer: npm install socket.io
 "use strict";
+
+// ===== GOOGLE SEARCH CONSOLE (LDA) =====
+// Quando o Google te der a linha de verificacao, cole ENTRE AS ASPAS abaixo
+// somente o codigo (a parte que fica dentro de content="...").
+// Salve no GitHub e aguarde 2 minutos antes de clicar em "Verificar" no Google.
+// Ate la, deixe exatamente como esta: o jogo funciona normalmente.
+var GOOGLE_VERIFICATION = "COLE_AQUI";
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
   try {
@@ -904,6 +911,13 @@ function serveStatic(req, res) {
       return res.end("N\xE3o encontrado");
     }
     const ext = path.extname(file).toLowerCase(), h = { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=3600" };
+    // ===== SEO: linha de verificacao do Google (inserida no HTML servido) =====
+    if (ext === ".html" && GOOGLE_VERIFICATION && GOOGLE_VERIFICATION !== "COLE_AQUI") {
+      const hi = buf.indexOf(Buffer.from("<head>"));
+      if (hi >= 0) {
+        buf = Buffer.concat([buf.slice(0, hi + 6), Buffer.from('\n<meta name="google-site-verification" content="' + GOOGLE_VERIFICATION + '">\n'), buf.slice(hi + 6)]);
+      }
+    }
     if (TEXT.has(ext) && buf.length > 1024 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
       const k = file + ":" + buf.length;
       if (!gzCache.has(k)) gzCache.set(k, zlib.gzipSync(buf));
