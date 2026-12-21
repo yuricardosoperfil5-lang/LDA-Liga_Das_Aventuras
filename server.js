@@ -6,7 +6,7 @@
 // somente o codigo (a parte que fica dentro de content="...").
 // Salve no GitHub e aguarde 2 minutos antes de clicar em "Verificar" no Google.
 // Ate la, deixe exatamente como esta: o jogo funciona normalmente.
-var GOOGLE_VERIFICATION = "COLE_AQUI";
+var GOOGLE_VERIFICATION = "qJ306roqbAiizVFeYRTgFI2T";
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
   try {
@@ -639,7 +639,7 @@ var require_rooms = __commonJS({
       start(p) {
         if (p.id !== this.hostId || this.phase !== "lobby") return err("not_allowed");
         if (this.live().length < (process.env.ALLOW_SOLO ? 1 : 2)) return err("need_players");
-        // nova partida: a quantidade de rodadas fica travada at\xE9 o fim e o placar come\xE7a do zero
+        // nova partida: a quantidade de rodadas fica travada até o fim e o placar começa do zero
         this.players.forEach((x) => {
           x.total = 0;
         });
@@ -694,7 +694,7 @@ var require_rooms = __commonJS({
           startAt: this.startAt,
           serverNow: now,
           epochs
-          // epoch atual de cada jogador: evita que o cliente envie posi\xE7\xF5es com epoch antigo a partir da 2\xAA rodada
+          // epoch atual de cada jogador: evita que o cliente envie posições com epoch antigo a partir da 2ª rodada
         });
         this.later(() => this.go(), COUNTDOWN_MS);
       }
@@ -743,7 +743,7 @@ var require_rooms = __commonJS({
         this.push();
         this.later(() => last ? this.conclude() : this.advance(), this.nextAt - now);
       }
-      // Avan\xE7a automaticamente para o pr\xF3ximo minijogo, mantendo a pontua\xE7\xE3o acumulada.
+      // Avança automaticamente para o próximo minijogo, mantendo a pontuação acumulada.
       advance() {
         if (this.phase !== "results") return;
         if (!this.live().length) return this.conclude();
