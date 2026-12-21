@@ -1,4 +1,4 @@
-# Party Rush — Otimização profunda
+# LDA — Liga das Aventuras: Otimização profunda
 
 Relatório técnico · **versão 3** · 14/12/2026 · parte da v2 (a atualização final anterior)
 
