@@ -1,4 +1,4 @@
-# Party Rush
+# LDA — Liga das Aventuras
 
 Jogo multijogador de festa em 3D, direto no navegador, com suporte a celular e desktop. Reúne 4 minijogos em partidas rápidas com até 6 personagens diferentes.
 
@@ -8,7 +8,7 @@ Jogo multijogador de festa em 3D, direto no navegador, com suporte a celular e d
 
 ## Sobre o jogo
 
-Party Rush é um jogo de festa (party game) em estilo "arena", feito em HTML/JavaScript com Three.js. O anfitrião cria uma sala, os convidados entram e a partida alterna entre quatro minijogos, com placar acumulado e tela de vencedor no final.
+LDA — Liga das Aventuras é um jogo de festa (party game) em estilo "arena", feito em HTML/JavaScript com Three.js. O anfitrião cria uma sala, os convidados entram e a partida alterna entre quatro minijogos, com placar acumulado e tela de vencedor no final.
 
 O jogo roda direto no navegador (sem instalação) e tem controles de toque pensados para celular — incluindo joystick virtual, giro de câmera por arrasto, botões de pulo e ação, e multitoque.
 
