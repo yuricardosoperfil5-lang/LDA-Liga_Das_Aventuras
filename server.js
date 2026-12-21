@@ -6,7 +6,7 @@
 // somente o codigo (a parte que fica dentro de content="...").
 // Salve no GitHub e aguarde 2 minutos antes de clicar em "Verificar" no Google.
 // Ate la, deixe exatamente como esta: o jogo funciona normalmente.
-var GOOGLE_VERIFICATION = "qJ306roqbAiizVFeYRTgFI2T";
+var GOOGLE_VERIFICATION = "qJ306roqbAiizVFeYRTgFI2T-E0Qz0RH7NLE8hwp-WA";
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
   try {
