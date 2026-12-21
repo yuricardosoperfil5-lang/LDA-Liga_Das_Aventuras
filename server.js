@@ -1,4 +1,4 @@
-// Party Rush: servidor em arquivo único (gerado por 'npm run single'). Requer: npm install socket.io
+// LDA — Liga das Aventuras: servidor em arquivo único (gerado por 'npm run single'). Requer: npm install socket.io
 "use strict";
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __commonJS = (cb, mod) => function __require() {
@@ -917,7 +917,7 @@ function serveStatic(req, res) {
 var httpServer = http.createServer((req, res) => {
   if (SERVE && !req.url.startsWith("/health")) return serveStatic(req, res);
   res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
-  res.end(JSON.stringify({ name: "party-rush", ok: true, rooms: Rooms.count(), client: SERVE }));
+  res.end(JSON.stringify({ name: "lda", ok: true, rooms: Rooms.count(), client: SERVE }));
 });
 var io = new Server(httpServer, { cors: { origin: ORIGIN }, pingInterval: 1e4, pingTimeout: 8e3, maxHttpBufferSize: 1e4 });
 var reply = (ack, r) => {
@@ -967,4 +967,4 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => Rooms.drop(socket));
 });
 process.on("uncaughtException", (e) => console.error("uncaught:", e));
-httpServer.listen(PORT, () => console.log(`Party Rush server na porta ${PORT} (origem: ${ORIGIN}; cliente: ${SERVE ? CLIENT_DIR : "n\xE3o servido"})`));
+httpServer.listen(PORT, () => console.log(`LDA — Liga das Aventuras: servidor na porta ${PORT} (origem: ${ORIGIN}; cliente: ${SERVE ? CLIENT_DIR : "n\xE3o servido"})`));
