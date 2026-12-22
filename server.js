@@ -415,6 +415,488 @@ var require_minigames = __commonJS({
       }
     });
 
+    // ===================================================================================
+    // ESCONDE-ESCONDE (Prop Hunt): um caçador com espingarda contra jogadores disfarçados
+    // de bicho numa vila murada cheia de bichos de verdade (NPCs).
+    // O servidor manda em tudo: sorteio do caçador, mapa, NPCs, tiros e quem venceu.
+    // ===================================================================================
+
+    // Mapa fixo da vila. Cada peça: [modelo, x, y, z, giro, escala ou [ex,ey,ez]].
+    // Colisores: caixas [x, z, meiaLargura, meiaProfundidade, altura] e círculos [x, z, raio, altura].
+    function huntMap() {
+      const HALF = 20, pieces = [], boxes = [], circles = [];
+      const PI = Math.PI, r2 = (v) => Math.round(v * 100) / 100;
+      const put = (m, x, z, ry, s, y) => pieces.push([m, r2(x), r2(y || 0), r2(z), r2(ry || 0), s === void 0 ? 1 : s]);
+      const box = (x, z, hx, hz, h) => boxes.push([r2(x), r2(z), r2(hx), r2(hz), r2(h)]);
+      const circ = (x, z, r, h) => circles.push([r2(x), r2(z), r2(r), r2(h)]);
+      // peças da cidade (nomes começando com t_) e do pacote que o jogo já tinha (sem t_)
+      const barrel = (x, z) => { put("barrel", x, z, 0, 2.6); circ(x, z, 0.42, 1); };
+      const crate = (x, z, a) => { put("crate_A_big", x, z, a, 2.4); box(x, z, 0.5, 0.5, 1); };
+      const lantern = (x, z) => { put("t_lantern", x, z, 0, 1.7); circ(x, z, 0.2, 2.6); };
+      const tree = (kind, x, z, s) => { put("t_" + kind, x, z, (x * 7 + z * 3) % 6.28, s || 1.5); circ(x, z, 0.36, 3.6); };
+      const rock = (kind, x, z, a, s) => { s = s || 1.1; put("t_" + kind, x, z, a, s); circ(x, z, 0.55 * s, 0.95 * s); };
+      const stall = (kind, x, z, a) => { put("t_" + kind, x, z, a, 2.1); box(x, z, 0.85, 0.85, 0.95); };
+      const hedgeRow = (x0, z0, n, alongX) => { // cerca-viva alta: n trechos de 2 m
+        for (let i = 0; i < n; i++) {
+          const x = alongX ? x0 + i * 2 : x0, z = alongX ? z0 : z0 + i * 2, a = alongX ? PI / 2 : 0;
+          put("t_hedge-large", alongX ? x : x - 0.6, alongX ? z + 0.6 : z, a, 2);
+        }
+        const len = n * 2;
+        if (alongX) box(x0 + len / 2 - 1, z0, len / 2, 0.42, 1.2); else box(x0, z0 + len / 2 - 1, 0.42, len / 2, 1.2);
+      };
+      const fenceRow = (x0, z0, n, alongX, broken) => { // cerca baixa: dá para atirar por cima
+        for (let i = 0; i < n; i++) {
+          const x = alongX ? x0 + i * 2 : x0, z = alongX ? z0 : z0 + i * 2;
+          put(broken === i ? "t_fence-broken" : "t_fence", alongX ? x : x - 0.92, alongX ? z + 0.92 : z, alongX ? PI / 2 : 0, 2);
+        }
+        const len = n * 2;
+        if (alongX) box(x0 + len / 2 - 1, z0, len / 2, 0.12, 0.76); else box(x0, z0 + len / 2 - 1, 0.12, len / 2, 0.76);
+      };
+      // Casa fechada: `n` módulos de T metros em linha; vertical=true gira a casa 90°.
+      const house = (x, z, n, vertical, wall, roof, T) => {
+        T = T || 2.8;
+        const at = (lx, lz) => (vertical ? [x + lz, z - lx] : [x + lx, z + lz]), turn = vertical ? PI / 2 : 0;
+        const w = (m, lx, lz, ry, y) => { const q = at(lx, lz); put(m, q[0], q[1], ry + turn, T, y); };
+        for (let i = 0; i < n; i++) {
+          const lx = (i - (n - 1) / 2) * T, mid = i === (n - 1) >> 1;
+          w(mid ? wall + "-door" : wall + "-window-shutters", lx, 0, -PI / 2); // frente (+z)
+          w(i % 2 ? wall : wall + "-window-shutters", lx, 0, PI / 2); // fundos (-z)
+          if (i === 0) w(wall, lx, 0, PI);
+          if (i === n - 1) w(wall, lx, 0, 0);
+          w(roof, lx, 0, 0, T);
+        }
+        const q = at(-(n - 1) / 2 * T, -0.35);
+        put("t_chimney", q[0] - 0.3 * T, q[1], turn, T, T * 1.15);
+        if (vertical) box(x, z, T / 2, n * T / 2, T * 1.45); else box(x, z, n * T / 2, T / 2, T * 1.45);
+      };
+
+      // ---- chão de pedra: praça central e quatro ruas ----
+      for (let x = -19; x <= 19; x += 2) for (let z = -19; z <= 19; z += 2)
+        if ((Math.abs(x) <= 5 && Math.abs(z) <= 5) || Math.abs(x) <= 1 || Math.abs(z) <= 1) put("t_road", x, z, 0, 2);
+
+      // ---- muralha fechada em volta de tudo, com ameias, torres e portão ----
+      for (let i = -HALF - 1; i <= HALF + 1; i += 2) {
+        for (const s of [-1, 1]) {
+          if (!(s === 1 && Math.abs(i) <= 1)) {
+            put("t_wall-block", i, s * (HALF + 1), 0, [2, 2.6, 2]);
+            if ((i + 21) % 4 === 0) put("t_wall-block", i, s * (HALF + 1), 0, [1.1, 0.7, 1.1], 2.6);
+          }
+          if (Math.abs(i) < HALF) {
+            put("t_wall-block", s * (HALF + 1), i, 0, [2, 2.6, 2]);
+            if ((i + 21) % 4 === 0) put("t_wall-block", s * (HALF + 1), i, 0, [1.1, 0.7, 1.1], 2.6);
+          }
+        }
+      }
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        put("t_wall-block", sx * 21, sz * 21, 0, [2.8, 4.4, 2.8]);
+        put("t_roof-high-point", sx * 21, sz * 21, 0, 3, 4.4);
+      }
+      put("t_wall-wood-door", 0, 19.3, -PI / 2, [2.6, 2.6, 2.6]); // portão sul (trancado)
+      for (const s of [-1, 1]) {
+        put("t_wall-block", s * 1.7, 21, 0, [1.2, 3.4, 2]);
+        put("t_roof-point", s * 1.7, 21, 0, 1.6, 3.4);
+        put("t_banner-red", s * 2.75, 19.55, -PI / 2, 2);
+      }
+      for (const v of [-13, -5, 5, 13]) {
+        put("t_banner-green", v, -19.55, PI / 2, 2);
+        put("t_banner-red", -19.55, v, PI, 2);
+        put("t_banner-green", 19.55, v, 0, 2);
+      }
+      box(0, -21, 22, 1, 2.6); box(0, 21, 22, 1, 2.6); box(-21, 0, 1, 22, 2.6); box(21, 0, 1, 22, 2.6);
+
+      // ---- praça: chafariz, lampiões e bancos ----
+      put("t_fountain-round-detail", 0, 0, 0, 2.2);
+      circ(0, 0, 2.25, 0.62);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        lantern(sx * 5.4, sz * 5.4);
+        put("t_stall-bench", sx * 4.2, sz * 2.6, sx * 0.5, 2.6); box(sx * 4.2, sz * 2.6, 0.45, 0.9, 0.55);
+      }
+
+      // ---- noroeste: FEIRA ----
+      stall("stall-red", -15.5, -15.5, 0); stall("stall-green", -11.5, -15.5, 0); stall("stall-red", -7.5, -15.5, 0);
+      stall("stall-green", -16, -9.5, PI / 2); stall("stall-red", -10.5, -9.5, PI); stall("stall-green", -6.5, -9.5, PI);
+      put("t_stall", -13.2, -12.4, PI / 2, 2.2); box(-13.2, -12.4, 1.1, 0.72, 0.8);
+      put("t_stall-stool", -12.6, -14.2, 0, 2.6); put("t_stall-stool", -9.6, -14.3, 1, 2.6); put("t_stall-stool", -14.6, -8, 2, 2.6);
+      put("t_cart", -17.8, -12.6, 0.3, 2); box(-17.8, -12.6, 0.95, 1.15, 1.05);
+      put("t_cart-high", -4.6, -12.6, -0.15, 2); box(-4.6, -12.6, 0.95, 1.25, 1.5);
+      barrel(-18.6, -18.6); barrel(-17.6, -18.8); barrel(-18.8, -17.5); crate(-4.4, -18.6, 0.2); crate(-3.4, -18.9, -0.3); crate(-4.1, -17.5, 0.5);
+      barrel(-9.2, -12); crate(-18.6, -6.4, 0.4); barrel(-17.5, -5.6); crate(-7.2, -5.2, 0); lantern(-13.3, -17.8); lantern(-3.2, -7.4);
+      tree("tree-high-round", -18.5, -2.8, 1.4); rock("rock-small", -13.5, -4.2, 1, 0.9);
+
+      // ---- nordeste: CASAS e becos ----
+      house(10.2, -15.8, 3, false, "t_wall", "t_roof-high-gable");
+      house(16.8, -9.4, 2, true, "t_wall-wood", "t_roof-gable");
+      house(8.4, -8.8, 2, false, "t_wall-wood", "t_roof-gable");
+      barrel(4, -16.6); barrel(4.2, -15.4); crate(16.4, -16.4, 0.3); crate(17.6, -17, -0.2); crate(16.9, -18.3, 0.6);
+      put("t_cart", 12.8, -5, PI / 2, 2); box(12.8, -5, 1.15, 0.95, 1.05);
+      barrel(12.6, -12.4); barrel(5, -5.6); crate(18.8, -4.2, 0); crate(18.7, -13.6, 0.4); lantern(13, -18.4); lantern(3.6, -11);
+      tree("tree", 18.4, -18.4, 1.5); tree("tree-crooked", 3.8, -18.6, 1.4); fenceRow(14.6, -2.8, 3, true);
+
+      // ---- sudoeste: BOSQUE ----
+      const woods = [["tree-high", -17.6, 17.4], ["tree", -14.4, 18.3], ["tree-high-round", -11, 16.6], ["tree-crooked", -18, 13.6],
+        ["tree-high-crooked", -14.8, 14.2], ["tree", -7.4, 18.2], ["tree-high", -4.4, 15.4], ["tree-high-round", -17.4, 9.4],
+        ["tree", -13, 9.8], ["tree-high", -9, 12], ["tree-crooked", -6, 8.6], ["tree-high-round", -18.4, 4.2], ["tree", -10.6, 4.6]];
+      woods.forEach((t) => tree(t[0], t[1], t[2], 1.55));
+      rock("rock-large", -12, 13, 0.4, 1.2); rock("rock-wide", -16.6, 6.4, 1.8, 1.1); rock("rock-small", -6.6, 13.4, 0, 1);
+      rock("rock-large", -4, 18.4, 2.2, 1); rock("rock-small", -15.5, 3.4, 4, 0.9); rock("rock-wide", -8, 6, 3, 0.8);
+      put("tent", -9.4, 15, -0.5, 2.3); box(-9.4, 15, 0.95, 0.95, 1.7);
+      put("t_planks", -11.4, 7.6, 0.3, 2.4); put("t_planks", -12.6, 6.9, 0.8, 2);
+      crate(-7.8, 16.6, 0.7); barrel(-3.6, 11.6);
+      hedgeRow(-15, 11.8, 2, false); hedgeRow(-7, 3.4, 2, true);
+
+      // ---- sudeste: FAZENDA (curral, moinho de vento e roda d'água) ----
+      fenceRow(5, 4.4, 2, true); fenceRow(11, 4.4, 2, true, 1);
+      fenceRow(4.2, 5.4, 2, false); fenceRow(4.2, 11.4, 1, false);
+      fenceRow(13.9, 5.4, 4, false); fenceRow(5, 12.8, 2, true); fenceRow(11, 12.8, 2, true);
+      crate(5.4, 5.6, 0.1); barrel(12.8, 11.6); barrel(12.9, 10.5); put("t_cart", 8.4, 9, 1.1, 2); box(8.4, 9, 1.15, 1.15, 1.05);
+      put("t_wheel", 12.6, 5.6, 0.3, 2.6); circ(13.6, 5.6, 0.45, 1.2);
+      // moinho de vento (torre com pás que giram)
+      put("t_wall-block", 16.6, 16.6, 0, [3.2, 2.6, 3.2]); put("t_wall-block", 16.6, 16.6, 0, [2.6, 2.4, 2.6], 2.6);
+      put("t_roof-high-point", 16.6, 16.6, 0, 2.8, 5); put("t_wall-wood-door", 16.6, 16.6, PI / 2, [3.45, 2.3, 2.6]);
+      pieces.push(["t_windmill", 14.75, 3.9, 16.6, 0, 1.6, "spin"]);
+      box(16.6, 16.6, 1.6, 1.6, 5);
+      // roda d'água e lago
+      house(17.8, 6.6, 1, false, "t_wall", "t_roof-gable", 2.6);
+      pieces.push(["t_watermill", 17.8, 1.35, 8.75, PI / 2, 1.5, "roll"]);
+      box(17.8, 8.9, 1.5, 0.8, 2.4);
+      stall("stall-green", 6.2, 17.6, PI); barrel(4, 18.6); crate(8.6, 18.6, 0.3); crate(9.5, 17.8, -0.5);
+      tree("tree", 3.8, 15.2, 1.45); tree("tree-high-round", 11.6, 18, 1.5); tree("tree", 18.6, 12.4, 1.4); tree("tree-high", 18.4, 2.8, 1.3);
+      rock("rock-wide", 11, 15.4, 1, 0.9); hedgeRow(9.6, 2.6, 3, true);
+      lantern(3.4, 3.4); lantern(14.6, 3); lantern(3.2, 13.8);
+
+      // ---- arbustos e pedras soltas para preencher as ruas ----
+      hedgeRow(-9.5, -3.2, 2, true); hedgeRow(3.2, -3.6, 2, false); hedgeRow(8, -2.8, 2, true);
+      rock("rock-small", 3.4, 7.8, 2, 0.8); rock("rock-small", -3.2, -15, 5, 0.85); rock("rock-small", 19, 19, 0, 1.2);
+      barrel(-2.8, 5.8); crate(2.8, -7.4, 0.25); crate(-2.9, -19, 0.1); barrel(19, -1.6); crate(-19, 1.6, 0.35);
+
+
+      // ---- ao longo das ruas: bancos, barracas pequenas e vasos de pedra ----
+      for (const v of [-15.5, -9.5, 9.5, 15.5]) {
+        put("t_stall-bench", -2.35, v, 0, 2.4); box(-2.35, v, 0.32, 1.1, 0.55);
+        barrel(2.5, v + 0.9);
+        put("t_stall-bench", v, 2.35, PI / 2, 2.4); box(v, 2.35, 1.1, 0.32, 0.55);
+        crate(v + 0.9, -2.5, v * 0.3);
+      }
+      // ---- enchimento: moitas, pedras, caixotes e árvores nos vazios (sempre os mesmos lugares) ----
+      let seed = 20261221;
+      const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const roomFor = (x, z, gap) => {
+        if (Math.abs(x) > HALF - 1 || Math.abs(z) > HALF - 1 || Math.abs(x) < 2.6 || Math.abs(z) < 2.6 || (Math.abs(x) < 6.5 && Math.abs(z) < 6.5)) return false;
+        if (Math.hypot(x, z - 17) < 4) return false;
+        for (const b of boxes) { const dx = Math.max(Math.abs(x - b[0]) - b[2], 0), dz = Math.max(Math.abs(z - b[1]) - b[3], 0); if (Math.hypot(dx, dz) < gap) return false; }
+        for (const c of circles) if (Math.hypot(x - c[0], z - c[1]) - c[2] < gap) return false;
+        return true;
+      };
+      const fill = [
+        () => (x, z, a) => { put("t_hedge", x - 0.75 * Math.cos(a), z + 0.75 * Math.sin(a), a, 2); circ(x, z, 0.55, 0.5); },
+        () => (x, z, a) => rock("rock-small", x, z, a, 0.6 + rnd() * 0.3),
+        () => (x, z, a) => crate(x, z, a),
+        () => (x, z) => barrel(x, z),
+        () => (x, z) => tree(rnd() < 0.5 ? "tree" : "tree-high-round", x, z, 1.15),
+        () => (x, z, a) => { put("t_stall-stool", x, z, a, 2.8); circ(x, z, 0.35, 0.6); }
+      ];
+      const weights = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5];
+      for (let i = 0, made = 0; i < 2500 && made < 62; i++) {
+        const x = r2((rnd() * 2 - 1) * (HALF - 1)), z = r2((rnd() * 2 - 1) * (HALF - 1));
+        if (!roomFor(x, z, 1.35)) continue;
+        fill[weights[Math.floor(rnd() * weights.length)]]()(x, z, r2(rnd() * 6.28));
+        made++;
+      }
+
+      return { half: HALF, pieces, boxes, circles, pond: [17.2, 9.9, 2.4, 1.9], hunterSpawn: { x: 0, y: 0, z: 15.5 } };
+    }
+
+    // ---- geometria compartilhada pelo servidor (NPCs e linha de tiro) ----
+    function huntFree(map, x, z, r) {
+      const lim = map.half - r;
+      if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
+      for (const b of map.boxes) {
+        const dx = Math.max(Math.abs(x - b[0]) - b[2], 0), dz = Math.max(Math.abs(z - b[1]) - b[3], 0);
+        if (dx * dx + dz * dz < r * r) return false;
+      }
+      for (const c of map.circles) if ((x - c[0]) * (x - c[0]) + (z - c[1]) * (z - c[1]) < (r + c[2]) * (r + c[2])) return false;
+      return true;
+    }
+    function huntPathFree(map, x0, z0, x1, z1, r) {
+      const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.25);
+      for (let i = 1; i <= n; i++) if (!huntFree(map, x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n, r)) return false;
+      return true;
+    }
+    // pontos do mapa que dá para alcançar andando a partir do portão
+    function huntReachable(map) {
+      const STEP = 0.5, start = [map.hunterSpawn.x, map.hunterSpawn.z];
+      const seen = new Set(["0,0"]), queue = [[0, 0]], out = [];
+      while (queue.length) {
+        const [i, k] = queue.pop(), x = start[0] + i * STEP, z = start[1] + k * STEP;
+        if (huntFree(map, x, z, 0.6)) out.push([Math.round(x * 100) / 100, Math.round(z * 100) / 100]);
+        for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const key = (i + di) + "," + (k + dk);
+          if (!seen.has(key) && huntFree(map, x + di * STEP, z + dk * STEP, 0.45)) { seen.add(key); queue.push([i + di, k + dk]); }
+        }
+      }
+      return out;
+    }
+    // true se alguma caixa (casa, muro, barraca...) fica entre os dois pontos 3D
+    function huntBlocked(map, a, b) {
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      for (const k of map.boxes) {
+        const mn = [k[0] - k[2], 0, k[1] - k[3]], mx = [k[0] + k[2], k[4], k[1] + k[3]];
+        let t0 = 0, t1 = 0.96, miss = false;
+        for (let i = 0; i < 3 && !miss; i++) {
+          if (Math.abs(d[i]) < 1e-9) { if (a[i] < mn[i] || a[i] > mx[i]) miss = true; continue; }
+          let p = (mn[i] - a[i]) / d[i], q = (mx[i] - a[i]) / d[i];
+          if (p > q) { const s = p; p = q; q = s; }
+          if (p > t0) t0 = p;
+          if (q < t1) t1 = q;
+          if (t0 > t1) miss = true;
+        }
+        if (!miss) return true;
+      }
+      return false;
+    }
+
+    var HUNT_SPECIES = ["dog", "cat", "bunny", "pig", "cow", "chick", "fox", "panda"];
+    register({
+      id: "esconde",
+      name: "Esconde-Esconde",
+      desc: "Um ca\u00E7ador com 5 balas contra jogadores disfar\u00E7ados de bicho. Quem \u00E9 bicho de verdade?",
+      durationMs: 133500, // 10 s escondendo + 2 min ca\u00E7ando + 3,5 s mostrando quem venceu
+      tickMs: 66,
+      early: true, // aceita a escolha do bicho j\u00E1 durante a contagem 3-2-1
+      create({ roster, seed, get, emit, emitV, teleport, memo }) {
+        const HIDE_MS = Math.round(1e4 * TIME_SCALE), HUNT_MS = Math.round(12e4 * TIME_SCALE), OVER_MS = Math.round(3500 * TIME_SCALE);
+        const SHOTS = 5, PER_SPECIES = 3, RAD = 0.42;
+        const rnd = mulberry32(seed), map = huntMap();
+        const r2 = (v) => Math.round(v * 100) / 100;
+        const online = (id) => { const p = get(id); return !!(p && p.connected); };
+
+        // Sorteio do caçador entre quem está conectado; quem foi menos vezes caçador tem prioridade.
+        const turns = memo.hunters || (memo.hunters = {});
+        const cand = roster.filter((r) => online(r.id));
+        const least = Math.min(...cand.map((r) => turns[r.id] || 0));
+        let pool = cand.filter((r) => (turns[r.id] || 0) === least);
+        if (pool.length > 1) pool = pool.filter((r) => r.id !== memo.lastHunter); // não repete em seguida
+        const hunter = (pool[Math.floor(rnd() * pool.length)] || roster[0]).id;
+        turns[hunter] = (turns[hunter] || 0) + 1;
+        memo.lastHunter = hunter;
+        const hiders = roster.filter((r) => r.id !== hunter).map((r) => r.id);
+
+        const cells = huntReachable(map); // ninguém nasce num cantinho fechado
+        const freeSpot = (away, minDist) => {
+          let c = cells[0];
+          for (let i = 0; i < 80; i++) {
+            c = cells[Math.floor(rnd() * cells.length)];
+            if (!away || Math.hypot(c[0] - away.x, c[1] - away.z) >= minDist) break;
+          }
+          return { x: c[0], z: c[1] };
+        };
+
+        const species = {}, dead = {}, voiceAt = {};
+        hiders.forEach((id) => { species[id] = null; dead[id] = false; });
+        const spawns = [0, 1, 2, 3].map((slot) => {
+          const r = roster.find((q) => q.slot === slot);
+          if (r && r.id === hunter) return { ...map.hunterSpawn };
+          const s = freeSpot(map.hunterSpawn, 14);
+          return { x: s.x, y: 0, z: s.z };
+        });
+
+        // ---- NPCs: três de cada bicho ----
+        let nextNpc = 1;
+        const npcs = new Map();
+        const addNpc = (s, away, minDist) => {
+          const q = freeSpot(away, minDist);
+          const n = { id: "n" + nextNpc++, s, x: q.x, z: q.z, y: 0, ry: r2(rnd() * 6.28 - 3.14), st: "idle", left: rnd() * 3, tx: q.x, tz: q.z, speed: 0, hop: -1, dirty: true };
+          npcs.set(n.id, n);
+          return n;
+        };
+        HUNT_SPECIES.forEach((s) => { for (let i = 0; i < PER_SPECIES; i++) addNpc(s, map.hunterSpawn, 5); });
+        const pack = (n) => [n.id, n.s, r2(n.x), r2(n.z), r2(n.y), r2(n.ry), n.st];
+
+        const walkTo = (n, tx, tz, run) => {
+          n.tx = tx; n.tz = tz; n.st = run ? "run" : "walk";
+          n.speed = run ? 4.6 : 1.5 + rnd() * 0.5;
+          n.left = 12;
+        };
+        const wander = (n, run) => {
+          for (let i = 0; i < 14; i++) {
+            const a = rnd() * 6.283, d = 2 + rnd() * 7, x = n.x + Math.sin(a) * d, z = n.z + Math.cos(a) * d;
+            if (huntPathFree(map, n.x, n.z, x, z, RAD)) return walkTo(n, x, z, run);
+          }
+          n.st = "idle"; n.left = 0.5 + rnd();
+        };
+        const think = (n, dt) => {
+          n.left -= dt;
+          if (n.hop >= 0) { // pulinho (igual ao dos jogadores)
+            n.hop += dt / 0.52;
+            n.y = n.hop >= 1 ? 0 : 0.9 * 4 * n.hop * (1 - n.hop);
+            if (n.hop >= 1) { n.hop = -1; n.st = "idle"; n.left = 0.4 + rnd() * 2; }
+            n.dirty = true;
+            return;
+          }
+          if (n.st === "idle") {
+            if (n.left > 0) return;
+            const k = rnd();
+            if (k < 0.66) wander(n, false);
+            else if (k < 0.76) wander(n, true);
+            else if (k < 0.83) { n.hop = 0; n.st = "jump"; n.dirty = true; }
+            else n.left = 1 + rnd() * 4;
+            return;
+          }
+          const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz), step = n.speed * dt;
+          if (d <= step || n.left <= 0) {
+            n.st = "idle"; n.left = 0.6 + rnd() * 4; n.dirty = true;
+            return;
+          }
+          const want = Math.atan2(dx, dz), diff = Math.atan2(Math.sin(want - n.ry), Math.cos(want - n.ry));
+          n.ry += Math.max(-10 * dt, Math.min(10 * dt, diff));
+          n.x += dx / d * step; n.z += dz / d * step; n.dirty = true;
+        };
+
+        let phase = "hide", hideEndsAt = 0, huntEndsAt = 0, ammo = SHOTS, over = null, lastShot = 0, last = 0, nextVoice = 0, lastFull = 0;
+        const gone = {}; // há quanto tempo cada um está desconectado
+        const alive = () => hiders.filter((id) => !dead[id]);
+        const decide = (winner, reason) => {
+          if (over) return;
+          over = { winner, reason, at: Date.now() };
+          phase = "over";
+          emit("g:over", { winner, reason, species });
+        };
+        const setSpecies = (id, s) => { species[id] = s; emit("g:species", { id, s }); };
+        const scare = (x, z) => {
+          for (const n of npcs.values()) {
+            const d = Math.hypot(n.x - x, n.z - z);
+            if (d > 7 || n.hop >= 0) continue;
+            for (let i = 0; i < 8; i++) {
+              const a = Math.atan2(n.x - x, n.z - z) + (rnd() - 0.5) * (0.8 + i * 0.5), l = 3 + rnd() * 3;
+              const tx = n.x + Math.sin(a) * l, tz = n.z + Math.cos(a) * l;
+              if (huntPathFree(map, n.x, n.z, tx, tz, RAD)) { walkTo(n, tx, tz, true); break; }
+            }
+          }
+        };
+        const vec = (v) => (Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === "number" && Math.abs(c) < 200) ? v : null);
+
+        const shoot = (p, d) => {
+          const now = Date.now();
+          if (p.id !== hunter || phase !== "hunt" || ammo <= 0 || now - lastShot < 850) return;
+          const me = [p.st.x, p.st.y + 1.5, p.st.z];
+          let o = vec(d.o), dir = vec(d.d);
+          const len = dir ? Math.hypot(dir[0], dir[1], dir[2]) : 0;
+          if (!dir || len < 0.5) return;
+          dir = dir.map((c) => c / len);
+          if (!o || Math.hypot(o[0] - me[0], o[2] - me[2]) > 9) o = me;
+          lastShot = now; ammo--;
+          // quem o cliente disse ter acertado só vale se estiver perto da mira, no alcance e sem parede no meio
+          let key = null, pos = null;
+          if (typeof d.t === "string") {
+            const pid = d.t.startsWith("p:") ? d.t.slice(2) : null;
+            let q = null;
+            if (pid && hiders.includes(pid) && !dead[pid] && species[pid] && online(pid)) q = get(pid).st;
+            else if (npcs.has(d.t)) q = npcs.get(d.t);
+            if (q) {
+              const c = [q.x, q.y + 0.5, q.z], rel = [c[0] - o[0], c[1] - o[1], c[2] - o[2]];
+              const along = rel[0] * dir[0] + rel[1] * dir[1] + rel[2] * dir[2];
+              const off = Math.hypot(rel[0] - dir[0] * along, rel[1] - dir[1] * along, rel[2] - dir[2] * along);
+              if (along > 0 && off <= 1.5 && Math.hypot(c[0] - me[0], c[2] - me[2]) <= 32 && !huntBlocked(map, me, c)) { key = d.t; pos = c; }
+            }
+          }
+          let end = pos || vec(d.e) || [o[0] + dir[0] * 20, Math.max(0, o[1] + dir[1] * 20), o[2] + dir[2] * 20];
+          let found = null, added = null;
+          if (key && key.startsWith("p:")) { found = key.slice(2); dead[found] = true; }
+          else if (key) { // era um bicho de verdade: outro da mesma espécie aparece longe (sempre há 3 de cada)
+            const n = npcs.get(key);
+            npcs.delete(key);
+            added = pack(addNpc(n.s, p.st, 14));
+          }
+          scare(end[0], end[2]);
+          emit("g:shot", { ammo, end: end.map(r2), key, found, added });
+          if (found && !alive().length) decide("hunter", "all");
+          else if (ammo <= 0) decide("animals", "ammo");
+        };
+
+        return {
+          early: true,
+          blueprint: { type: "hunt", hunter, hiders, species, list: HUNT_SPECIES, map, npcs: [...npcs.values()].map(pack), shots: SHOTS, hideMs: HIDE_MS, huntMs: HUNT_MS, spawns },
+          start(now) {
+            last = now;
+            hideEndsAt = now + HIDE_MS;
+            huntEndsAt = hideEndsAt + HUNT_MS;
+            nextVoice = now + 2000;
+            emit("g:timing", { hideEndsAt, huntEndsAt });
+          },
+          onState() {},
+          onAction(p, type, d) {
+            if (type === "choose") {
+              if (hiders.includes(p.id) && phase === "hide" && HUNT_SPECIES.includes(d.s)) setSpecies(p.id, d.s);
+            } else if (type === "shoot") shoot(p, d);
+            else if (type === "voice") {
+              const now = Date.now();
+              if (!hiders.includes(p.id) || dead[p.id] || !species[p.id] || phase === "over" || now - (voiceAt[p.id] || 0) < 1400) return;
+              voiceAt[p.id] = now;
+              emit("g:voice", { k: "p:" + p.id, s: species[p.id] });
+            }
+          },
+          tick(now) {
+            const dt = Math.min(0.2, (now - last) / 1000);
+            last = now;
+            if (phase === "hide" && now >= hideEndsAt) {
+              hiders.forEach((id) => { if (!species[id]) setSpecies(id, HUNT_SPECIES[Math.floor(rnd() * HUNT_SPECIES.length)]); });
+              phase = "hunt";
+              emit("g:hunt", { huntEndsAt });
+            }
+            if (phase === "hunt" && now >= huntEndsAt) decide("animals", "time");
+            // quem cai da conexão tem 12 s para voltar antes de a rodada acabar
+            const out = (id) => { if (online(id)) { gone[id] = 0; return false; } if (!gone[id]) gone[id] = now; return now - gone[id] > 12e3; };
+            const hunterOut = out(hunter), hidersOut = alive().filter(out).length;
+            if (hunterOut) decide("animals", "left");
+            else if (alive().length && hidersOut === alive().length) decide("hunter", "left");
+            else if (!hiders.length) decide("hunter", "left");
+
+            const list = [...npcs.values()];
+            list.forEach((n) => think(n, dt));
+            for (let i = 0; i < list.length; i++) for (let k = i + 1; k < list.length; k++) { // bichos não se atravessam
+              const a = list[i], b = list[k], dx = a.x - b.x, dz = a.z - b.z, q = Math.hypot(dx, dz);
+              if (q >= 0.7 || q < 1e-3) continue;
+              const push = (0.7 - q) * 0.25, ux = dx / q * push, uz = dz / q * push;
+              if (huntFree(map, a.x + ux, a.z + uz, RAD)) { a.x += ux; a.z += uz; a.dirty = true; }
+              if (huntFree(map, b.x - ux, b.z - uz, RAD)) { b.x -= ux; b.z -= uz; b.dirty = true; }
+            }
+            const full = now - lastFull >= 1000;
+            if (full) lastFull = now;
+            const moved = list.filter((n) => full || n.dirty);
+            moved.forEach((n) => { n.dirty = false; });
+            if (moved.length) emitV("g:npcs", moved.map(pack));
+            if (phase !== "over" && now >= nextVoice) { // um bicho qualquer faz barulho de vez em quando
+              nextVoice = now + 1100 + rnd() * 2200;
+              const n = list[Math.floor(rnd() * list.length)];
+              if (n) emit("g:voice", { k: n.id, s: n.s });
+            }
+          },
+          done() {
+            return !!over && Date.now() - over.at >= OVER_MS;
+          },
+          ranking() {
+            const winner = over ? over.winner : "animals";
+            const found = hiders.some((id) => dead[id]);
+            const row = (id) => {
+              const isHunter = id === hunter;
+              let rank, points;
+              if (winner === "hunter") { rank = isHunter ? 1 : 2; points = isHunter ? 10 : 2; }
+              else if (isHunter) { rank = found ? 3 : 2; points = 2; }
+              else { rank = dead[id] ? 2 : 1; points = dead[id] ? 4 : 10; }
+              return { id, rank, points, value: isHunter ? 1 : 0, detail: { role: isHunter ? "hunter" : "hider", out: !!dead[id] } };
+            };
+            return roster.map((r) => row(r.id)).sort((a, b) => a.rank - b.rank);
+          },
+          extra() {
+            return { winner: over ? over.winner : "animals", reason: over ? over.reason : "time", hunter };
+          },
+          snapshot() {
+            return { phase, hideEndsAt, huntEndsAt, ammo, species, dead, over, npcs: [...npcs.values()].map(pack) };
+          }
+        };
+      }
+    });
+
     module2.exports = { MINIGAMES, register, publicList };
   }
 });
@@ -440,7 +922,8 @@ var require_matchmaking = __commonJS({
       if (!cand.length) cand = src;
       return cand[Math.floor(Math.random() * cand.length)];
     }
-    var awardPoints = (ranking) => ranking.map((r) => ({ ...r, points: POINTS[r.rank - 1] || 1 }));
+    // um minijogo pode definir os próprios pontos (ex.: times desiguais no esconde-esconde)
+    var awardPoints = (ranking) => ranking.map((r) => ({ ...r, points: r.points !== void 0 ? r.points : POINTS[r.rank - 1] || 1 }));
     var standings = (players) => [...players].sort((a, b) => b.total - a.total || a.nick.localeCompare(b.nick)).map((p, i) => ({ id: p.id, nick: p.nick, character: p.character, color: p.color, total: p.total, pos: i + 1 }));
     var champions = (players) => {
       const max = Math.max(...players.map((p) => p.total));
@@ -661,6 +1144,7 @@ var require_rooms = __commonJS({
         this.results = null;
         this.game = def.create({
           roster,
+          memo: this.memo || (this.memo = {}), // lembrança da sala entre rodadas (ex.: quem já foi caçador)
           seed: Math.random() * 2 ** 31 | 0,
           get: (id) => this.find(id),
           emit: (e, d) => this.emit(e, d),
@@ -733,6 +1217,7 @@ var require_rooms = __commonJS({
           next: next && { id: next.id, name: next.name, desc: next.desc },
           nextAt: this.nextAt,
           serverNow: now,
+          extra: this.game.extra ? this.game.extra() : null,
           ranking: ranking.map((r) => {
             const q = this.find(r.id);
             return { ...r, nick: q ? q.nick : "?", total: q ? q.total : 0 };
@@ -813,7 +1298,7 @@ var require_rooms = __commonJS({
         if (this.phase === "playing") this.game.onState(p, p.st, now);
       }
       onAction(p, m) {
-        if (this.phase === "playing" && this.game && m && typeof m.type === "string") this.game.onAction(p, m.type.slice(0, 16), m.data || {});
+        if ((this.phase === "playing" || this.phase === "countdown" && this.game && this.game.early) && this.game && m && typeof m.type === "string") this.game.onAction(p, m.type.slice(0, 16), m.data || {});
       }
       snap() {
         const arr = [];
