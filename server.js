@@ -666,6 +666,7 @@ var require_minigames = __commonJS({
       create({ roster, seed, get, emit, emitV, teleport, memo }) {
         const HIDE_MS = Math.round(1e4 * TIME_SCALE), HUNT_MS = Math.round(12e4 * TIME_SCALE), OVER_MS = Math.round(3500 * TIME_SCALE);
         const SHOTS = 5, PER_SPECIES = 3, RAD = 0.42;
+        const NOISE_MS = Math.round(15e3 * TIME_SCALE); // tempo máximo de um escondido em silêncio
         const rnd = mulberry32(seed), map = huntMap();
         const r2 = (v) => Math.round(v * 100) / 100;
         const online = (id) => { const p = get(id); return !!(p && p.connected); };
@@ -691,7 +692,7 @@ var require_minigames = __commonJS({
           return { x: c[0], z: c[1] };
         };
 
-        const species = {}, dead = {}, voiceAt = {};
+        const species = {}, dead = {}, voiceAt = {}, noiseAt = {};
         hiders.forEach((id) => { species[id] = null; dead[id] = false; });
         const spawns = [0, 1, 2, 3].map((slot) => {
           const r = roster.find((q) => q.slot === slot);
@@ -700,7 +701,7 @@ var require_minigames = __commonJS({
           return { x: s.x, y: 0, z: s.z };
         });
 
-        // ---- NPCs: três de cada bicho ----
+        // ---- bichos da vila: três de cada bicho, contando os jogadores disfarçados ----
         let nextNpc = 1;
         const npcs = new Map();
         const addNpc = (s, away, minDist) => {
@@ -761,7 +762,51 @@ var require_minigames = __commonJS({
           phase = "over";
           emit("g:over", { winner, reason, species });
         };
-        const setSpecies = (id, s) => { species[id] = s; emit("g:species", { id, s }); };
+        // Quem vira um bicho ocupa o lugar de um bicho da vila: sempre 3 de cada no mapa.
+        const stash = {}; // bichos que saíram, para voltarem ao mesmo lugar se o jogador trocar
+        const balance = (near) => {
+          const gone = [], added = [];
+          HUNT_SPECIES.forEach((s) => {
+            const want = Math.max(0, PER_SPECIES - hiders.filter((id) => species[id] === s && !dead[id]).length);
+            const have = [...npcs.values()].filter((n) => n.s === s);
+            const from = near || map.hunterSpawn;
+            have.sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z));
+            while (have.length > want) { // sai o que está mais longe de quem escolheu
+              const n = have.pop();
+              npcs.delete(n.id);
+              (stash[s] || (stash[s] = [])).push(n);
+              gone.push(n.id);
+            }
+            for (let i = have.length; i < want; i++) {
+              const old = (stash[s] || []).pop();
+              let n;
+              if (old && phase === "hide") { n = { ...old, id: "n" + nextNpc++, st: "idle", left: rnd() * 2, hop: -1, y: 0, dirty: true }; npcs.set(n.id, n); }
+              else n = addNpc(s, get(hunter) ? get(hunter).st : map.hunterSpawn, 14);
+              added.push(pack(n));
+            }
+          });
+          if (gone.length || added.length) emit("g:swap", { gone, added });
+        };
+        const setSpecies = (id, s) => {
+          species[id] = s;
+          emit("g:species", { id, s });
+          balance(get(id) && get(id).st);
+        };
+        // Barulho de um jogador escondido (no botão ou obrigado pelo jogo). Na caçada, todo mundo
+        // vê o nome e a distância até o caçador, e a contagem desse jogador recomeça.
+        const makeNoise = (id, auto, now) => {
+          voiceAt[id] = now;
+          const d = { k: "p:" + id, s: species[id] };
+          if (phase === "hunt") {
+            const a = get(hunter), b = get(id);
+            noiseAt[id] = now + NOISE_MS;
+            d.id = id;
+            d.auto = auto;
+            d.next = noiseAt[id];
+            if (a && b) d.dist = Math.max(1, Math.round(Math.hypot(a.st.x - b.st.x, a.st.z - b.st.z)));
+          }
+          emit("g:voice", d);
+        };
         const scare = (x, z) => {
           for (const n of npcs.values()) {
             const d = Math.hypot(n.x - x, n.z - z);
@@ -809,13 +854,14 @@ var require_minigames = __commonJS({
           }
           scare(end[0], end[2]);
           emit("g:shot", { ammo, end: end.map(r2), key, found, added });
+          if (found && alive().length) balance(p.st); // o achado sai de cena: um bicho da vila volta no lugar
           if (found && !alive().length) decide("hunter", "all");
           else if (ammo <= 0) decide("animals", "ammo");
         };
 
         return {
           early: true,
-          blueprint: { type: "hunt", hunter, hiders, species, list: HUNT_SPECIES, map, npcs: [...npcs.values()].map(pack), shots: SHOTS, hideMs: HIDE_MS, huntMs: HUNT_MS, spawns },
+          blueprint: { type: "hunt", hunter, hiders, species, list: HUNT_SPECIES, map, npcs: [...npcs.values()].map(pack), shots: SHOTS, hideMs: HIDE_MS, huntMs: HUNT_MS, noiseMs: NOISE_MS, spawns },
           start(now) {
             last = now;
             hideEndsAt = now + HIDE_MS;
@@ -831,8 +877,7 @@ var require_minigames = __commonJS({
             else if (type === "voice") {
               const now = Date.now();
               if (!hiders.includes(p.id) || dead[p.id] || !species[p.id] || phase === "over" || now - (voiceAt[p.id] || 0) < 1400) return;
-              voiceAt[p.id] = now;
-              emit("g:voice", { k: "p:" + p.id, s: species[p.id] });
+              makeNoise(p.id, false, now);
             }
           },
           tick(now) {
@@ -841,7 +886,8 @@ var require_minigames = __commonJS({
             if (phase === "hide" && now >= hideEndsAt) {
               hiders.forEach((id) => { if (!species[id]) setSpecies(id, HUNT_SPECIES[Math.floor(rnd() * HUNT_SPECIES.length)]); });
               phase = "hunt";
-              emit("g:hunt", { huntEndsAt });
+              hiders.forEach((id) => { noiseAt[id] = now + NOISE_MS; });
+              emit("g:hunt", { huntEndsAt, noiseAt });
             }
             if (phase === "hunt" && now >= huntEndsAt) decide("animals", "time");
             // quem cai da conexão tem 12 s para voltar antes de a rodada acabar
@@ -850,6 +896,9 @@ var require_minigames = __commonJS({
             if (hunterOut) decide("animals", "left");
             else if (alive().length && hidersOut === alive().length) decide("hunter", "left");
             else if (!hiders.length) decide("hunter", "left");
+
+            // ficou 15 s calado: o jogo faz o barulho por ele
+            if (phase === "hunt") alive().forEach((id) => { if (online(id) && now >= noiseAt[id]) makeNoise(id, true, now); });
 
             const list = [...npcs.values()];
             list.forEach((n) => think(n, dt));
@@ -891,7 +940,7 @@ var require_minigames = __commonJS({
             return { winner: over ? over.winner : "animals", reason: over ? over.reason : "time", hunter };
           },
           snapshot() {
-            return { phase, hideEndsAt, huntEndsAt, ammo, species, dead, over, npcs: [...npcs.values()].map(pack) };
+            return { phase, hideEndsAt, huntEndsAt, ammo, species, dead, noiseAt, over, npcs: [...npcs.values()].map(pack) };
           }
         };
       }
