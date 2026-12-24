@@ -1053,6 +1053,7 @@ var require_rooms = __commonJS({
           code: this.code,
           phase: this.phase,
           hostId: this.hostId,
+          canAbort: true,
           round: this.round,
           totalRounds: this.totalRounds,
           pick: this.pick,
@@ -1249,7 +1250,7 @@ var require_rooms = __commonJS({
         if (this.phase !== "playing") return;
         clearInterval(this.tickTimer);
         this.phase = "results";
-        const ranking = M.awardPoints(this.game.ranking());
+        const ranking = M.awardPoints(this.game.ranking()).filter((r) => this.find(r.id));
         ranking.forEach((r) => {
           const q = this.find(r.id);
           if (q) q.total += r.points;
@@ -1299,6 +1300,22 @@ var require_rooms = __commonJS({
         this.blueprint = null;
         this.results = null;
         this.push();
+      }
+      // "Sair da partida" do anfitrião: encerra a partida e leva todos ao lobby (mesma sala, placar zerado).
+      abort(p) {
+        if (p.id !== this.hostId || !["countdown", "playing", "results"].includes(this.phase)) return err("not_allowed");
+        clearInterval(this.tickTimer);
+        this.timers.forEach(clearTimeout);
+        this.timers = [];
+        this.players.forEach((x) => {
+          x.total = 0;
+        });
+        this.round = 0;
+        this.history = [];
+        this.nextDef = null;
+        this.emit("match:aborted", { by: p.id });
+        this.toLobby();
+        return { ok: true };
       }
       restart(p) {
         if (p.id !== this.hostId || this.phase !== "final") return err("not_allowed");
@@ -1504,6 +1521,7 @@ io.on("connection", (socket) => {
   act("lobby:setup", (room, p, d) => room.setup(p, d));
   act("round:start", (room, p) => room.start(p));
   act("festival:restart", (room, p) => room.restart(p));
+  act("match:abort", (room, p) => room.abort(p));
   socket.on("p:state", guard((d) => {
     const c = Rooms.ctx(socket);
     if (c) c.room.onState(c.p, d);
