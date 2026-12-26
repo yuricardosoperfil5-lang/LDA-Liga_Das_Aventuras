@@ -946,7 +946,775 @@ var require_minigames = __commonJS({
       }
     });
 
+    // Campeonato de Cozinha: 4 cozinhas individuais na mesma cena, cada jogador por si.
+    register({
+      id: "cozinha",
+      name: "Campeonato de Cozinha",
+      desc: "Cada um na sua cozinha: pegue, lave, corte, cozinhe e entregue. 3 pedidos ao mesmo tempo. Vence quem fizer mais pontos!",
+      durationMs: 36e4,
+      durationFor: (room) => Math.round((room.kitchenMin || require_cozinha_rules().CFG.matchMinutes) * 6e4 * TIME_SCALE),
+      tickMs: 100,
+      create: (ctx) => require_cozinha_game().createKitchenGame(ctx)
+    });
+
     module2.exports = { MINIGAMES, register, publicList };
+  }
+});
+
+// ===== Campeonato de Cozinha (gerado por cozinha/build.py — edite os fontes em cozinha/) =====
+var require_cozinha_rules = __commonJS({
+  "cozinha/rules.js"(exports2, module) {
+/* Campeonato de Cozinha — regras compartilhadas (servidor e cliente).
+ * Receitas, ingredientes, estacoes, o que cada botao pode fazer e a formula de pontos.
+ * O servidor e a autoridade: o cliente usa as mesmas funcoes apenas para mostrar o botao certo. */
+(function (root) {
+  "use strict";
+
+  var CFG = {
+    matchMinutes: 6,
+    matchOptions: [3, 4, 6, 8],
+    orders: 3,
+    handSlots: 2,
+    plates: 3,
+    reach: 1.45,          // distancia maxima (m) do cozinheiro ao centro da estacao
+    reachSlack: 0.35,     // folga do servidor por causa da rede
+    workDrift: 0.65,      // quanto pode se mexer lavando/cortando sem interromper
+    actionGapMs: 120,
+    speed: 3.6,
+    radius: 0.25,
+    work: { wash: 2000, washPlate: 3500, chop: 2500, mix: 2500, roll: 2000, fill: 1500 },
+    plateReturnMs: 4000,
+    deadline: { facil: 75, media: 100, dificil: 125, especial: 150 },
+    scoring: { qualityBonus: 0.3, speedBonus: 0.2, expiredPenalty: 30 },
+    events: { at: [0.35, 0.7], rushMs: 30000, rushDeadline: 0.8, rushBonus: 0.25, sweetsMs: 30000, sweetsBonus: 0.5, specialBonus: 0.5, blackoutMs: 12000 }
+  };
+
+  // [nome, icone(emoji usado como reserva)]
+  var ITEMS = {
+    pao: "Pão", carne: "Carne crua", hamburguer: "Carne grelhada", alface: "Alface", alface_lavada: "Alface lavada",
+    tomate: "Tomate", tomate_lavado: "Tomate lavado", tomate_cortado: "Tomate cortado", queijo: "Queijo",
+    massa: "Massa de pizza", molho: "Molho", oregano: "Orégano", pizza_crua: "Pizza crua", pizza: "Pizza assada",
+    macarrao: "Macarrão", macarrao_cozido: "Macarrão cozido", molho_pronto: "Molho pronto",
+    peixe: "Filé de peixe", peixe_temperado: "Peixe temperado", peixe_grelhado: "Peixe grelhado", peixe_cortado: "Peixe fatiado",
+    limao: "Limão", limao_lavado: "Limão lavado", limao_cortado: "Limão cortado",
+    vegetais: "Vegetais", vegetais_lavados: "Vegetais lavados", vegetais_cortados: "Vegetais cortados", vegetais_refogados: "Vegetais salteados",
+    tempero: "Tempero", farinha: "Farinha", ovo: "Ovo", leite: "Leite", massa_panqueca: "Massa de panqueca", panqueca: "Panquecas",
+    morango: "Morango", morango_lavado: "Morango lavado", morango_cortado: "Morango cortado", calda: "Calda",
+    arroz: "Arroz", arroz_cozido: "Arroz cozido", alga: "Alga", rolo: "Rolo de sushi", sushi_cortado: "Sushi cortado",
+    frango: "Frango", frango_temperado: "Frango temperado", frango_assado: "Frango assado",
+    batata: "Batata", batata_lavada: "Batata lavada", batata_cortada: "Batata cortada",
+    cenoura: "Cenoura", cenoura_lavada: "Cenoura lavada", cenoura_cortada: "Cenoura cortada", legumes: "Batata e cenoura",
+    chocolate: "Chocolate", acucar: "Açúcar", massa_bolo: "Massa de bolo", bolo_assado: "Bolo assado", fatia_bolo: "Fatia de bolo",
+    prato: "Prato limpo", prato_sujo: "Prato sujo"
+  };
+
+  var FRIDGE = ["carne", "alface", "tomate", "queijo", "molho", "massa", "peixe", "limao", "vegetais", "ovo", "leite", "morango", "frango", "cenoura"];
+  var PANTRY = ["pao", "macarrao", "arroz", "alga", "farinha", "acucar", "chocolate", "calda", "oregano", "tempero", "batata"];
+  var WASH = { alface: "alface_lavada", tomate: "tomate_lavado", limao: "limao_lavado", vegetais: "vegetais_lavados", batata: "batata_lavada", cenoura: "cenoura_lavada", morango: "morango_lavado", prato_sujo: "prato" };
+  var CHOP = { tomate_lavado: "tomate_cortado", limao_lavado: "limao_cortado", vegetais_lavados: "vegetais_cortados", batata_lavada: "batata_cortada", cenoura_lavada: "cenoura_cortada", morango_lavado: "morango_cortado", peixe: "peixe_cortado", rolo: "sushi_cortado", bolo_assado: "fatia_bolo" };
+
+  // Cozimento: [resultado, tempo ate o ponto, janela no ponto, tempo ate queimar depois da janela]
+  var COOK = {
+    carne: ["hamburguer", 8000, 7000, 6000],
+    peixe_temperado: ["peixe_grelhado", 9000, 7000, 6000],
+    massa_panqueca: ["panqueca", 5000, 6000, 4000],
+    vegetais_cortados: ["vegetais_refogados", 6000, 7000, 6000],
+    "molho+tomate_cortado": ["molho_pronto", 6000, 8000, 6000],
+    macarrao: ["macarrao_cozido", 10000, 8000, 6000],
+    arroz: ["arroz_cozido", 10000, 8000, 6000],
+    "batata_cortada+cenoura_cortada": ["legumes", 9000, 8000, 6000],
+    pizza_crua: ["pizza", 12000, 8000, 7000],
+    frango_temperado: ["frango_assado", 18000, 10000, 8000],
+    massa_bolo: ["bolo_assado", 20000, 10000, 8000]
+  };
+  var PAN = ["carne", "peixe_temperado", "massa_panqueca", "vegetais_cortados", "tomate_cortado", "molho"];
+  var POT = ["macarrao", "arroz", "batata_cortada", "cenoura_cortada"];
+  var OVEN = ["pizza_crua", "frango_temperado", "massa_bolo"];
+  var BOWL = [
+    { out: "massa_panqueca", need: ["farinha", "ovo", "leite"] },
+    { out: "massa_bolo", need: ["farinha", "ovo", "leite", "chocolate", "acucar"] }
+  ];
+  var PIZZA = ["molho", "queijo", "tomate_cortado", "oregano"];
+  var SUSHI = ["arroz_cozido", "peixe_cortado", "vegetais_cortados"];
+  var SEASON = { peixe: "peixe_temperado", frango: "frango_temperado" };
+
+  var FROM = {
+    tomate_lavado: ["tomate"], tomate_cortado: ["tomate_lavado"], alface_lavada: ["alface"], limao_lavado: ["limao"], limao_cortado: ["limao_lavado"],
+    vegetais_lavados: ["vegetais"], vegetais_cortados: ["vegetais_lavados"], vegetais_refogados: ["vegetais_cortados"],
+    morango_lavado: ["morango"], morango_cortado: ["morango_lavado"], batata_lavada: ["batata"], batata_cortada: ["batata_lavada"],
+    cenoura_lavada: ["cenoura"], cenoura_cortada: ["cenoura_lavada"], hamburguer: ["carne"], macarrao_cozido: ["macarrao"],
+    molho_pronto: ["tomate_cortado", "molho"], pizza_crua: ["massa"].concat(PIZZA), pizza: ["pizza_crua"],
+    peixe_temperado: ["peixe", "tempero"], peixe_grelhado: ["peixe_temperado"], peixe_cortado: ["peixe"], arroz_cozido: ["arroz"],
+    rolo: ["alga"].concat(SUSHI), sushi_cortado: ["rolo"], frango_temperado: ["frango", "tempero"], frango_assado: ["frango_temperado"],
+    legumes: ["batata_cortada", "cenoura_cortada"], massa_panqueca: ["farinha", "ovo", "leite"], panqueca: ["massa_panqueca"],
+    massa_bolo: ["farinha", "ovo", "leite", "chocolate", "acucar"], bolo_assado: ["massa_bolo"], fatia_bolo: ["bolo_assado"]
+  };
+
+  var RECIPES = {
+    burger: {
+      name: "Hambúrguer Especial", diff: "facil", pts: 100,
+      plate: ["pao", "hamburguer", "queijo", "alface_lavada", "tomate_cortado"],
+      steps: [["Lavar a alface", "alface_lavada"], ["Lavar o tomate", "tomate_lavado"], ["Cortar o tomate", "tomate_cortado"], ["Fritar a carne (frigideira)", "hamburguer"], ["Pegar o pão", "pao"], ["Pegar o queijo", "queijo"]]
+    },
+    panqueca: {
+      name: "Panquecas Doces", diff: "facil", pts: 100, dessert: true,
+      plate: ["panqueca", "morango_cortado", "calda"],
+      steps: [["Farinha na tigela", "farinha"], ["Ovo na tigela", "ovo"], ["Leite na tigela", "leite"], ["Misturar a massa", "massa_panqueca"], ["Fritar e virar", "panqueca"], ["Lavar o morango", "morango_lavado"], ["Cortar o morango", "morango_cortado"], ["Pegar a calda", "calda"]]
+    },
+    pizza: {
+      name: "Pizza de Queijo", diff: "media", pts: 150,
+      plate: ["pizza"],
+      steps: [["Massa na bancada", "massa"], ["Molho na massa", "molho"], ["Queijo na massa", "queijo"], ["Cortar tomate lavado", "tomate_cortado"], ["Orégano na massa", "oregano"], ["Assar no forno", "pizza"]]
+    },
+    macarrao: {
+      name: "Macarrão ao Molho", diff: "media", pts: 150,
+      plate: ["macarrao_cozido", "molho_pronto", "queijo"],
+      steps: [["Cozinhar o macarrão (panela)", "macarrao_cozido"], ["Lavar o tomate", "tomate_lavado"], ["Cortar o tomate", "tomate_cortado"], ["Molho na frigideira", "molho_pronto"], ["Pegar o queijo", "queijo"]]
+    },
+    peixe: {
+      name: "Peixe Grelhado", diff: "media", pts: 150,
+      plate: ["peixe_grelhado", "vegetais_refogados", "limao_cortado"],
+      steps: [["Temperar o peixe (bancada)", "peixe_temperado"], ["Grelhar o peixe", "peixe_grelhado"], ["Lavar os vegetais", "vegetais_lavados"], ["Cortar os vegetais", "vegetais_cortados"], ["Saltear os vegetais", "vegetais_refogados"], ["Lavar o limão", "limao_lavado"], ["Cortar o limão", "limao_cortado"]]
+    },
+    sushi: {
+      name: "Sushi Combinado", diff: "dificil", pts: 200,
+      plate: ["sushi_cortado"],
+      steps: [["Cozinhar o arroz", "arroz_cozido"], ["Lavar os vegetais", "vegetais_lavados"], ["Cortar os vegetais", "vegetais_cortados"], ["Fatiar o peixe", "peixe_cortado"], ["Alga na bancada", "alga"], ["Enrolar", "rolo"], ["Cortar o rolo", "sushi_cortado"]]
+    },
+    frango: {
+      name: "Frango com Batatas", diff: "dificil", pts: 200,
+      plate: ["frango_assado", "legumes"],
+      steps: [["Temperar o frango", "frango_temperado"], ["Assar o frango", "frango_assado"], ["Lavar a batata", "batata_lavada"], ["Cortar a batata", "batata_cortada"], ["Lavar a cenoura", "cenoura_lavada"], ["Cortar a cenoura", "cenoura_cortada"], ["Cozinhar na panela", "legumes"]]
+    },
+    bolo: {
+      name: "Bolo de Chocolate", diff: "especial", pts: 250, dessert: true,
+      plate: ["fatia_bolo"],
+      steps: [["Farinha na tigela", "farinha"], ["Ovo na tigela", "ovo"], ["Leite na tigela", "leite"], ["Chocolate na tigela", "chocolate"], ["Açúcar na tigela", "acucar"], ["Misturar", "massa_bolo"], ["Assar no forno", "bolo_assado"], ["Cortar uma fatia", "fatia_bolo"]]
+    }
+  };
+
+  // Cozinha 7 x 5 m. Coluna 0..6, linha 0 (fundo) .. 4 (frente, lado da camera). Ilha central: colunas 2..4 da linha 2.
+  var ST = [
+    ["fridge", "fridge", 1, 0, "Geladeira"], ["pantry", "pantry", 2, 0, "Despensa"], ["pot", "pot", 3, 0, "Panela"], ["pan1", "pan", 4, 0, "Frigideira"], ["pan2", "pan", 5, 0, "Frigideira"],
+    ["oven", "oven", 6, 1, "Forno"], ["trash", "trash", 6, 2, "Lixeira"], ["shelf3", "shelf", 6, 3, "Apoio"],
+    ["sink", "sink", 0, 1, "Pia"], ["dirty", "dirty", 0, 2, "Pratos sujos"], ["clean", "clean", 0, 3, "Pratos limpos"],
+    ["board1", "board", 1, 4, "Tábua"], ["board2", "board", 2, 4, "Tábua"], ["delivery", "delivery", 3, 4, "Entrega"], ["bowl", "bowl", 4, 4, "Tigela"], ["shelf2", "shelf", 5, 4, "Apoio"],
+    ["asm1", "asm", 2, 2, "Montagem"], ["shelf1", "shelf", 3, 2, "Apoio"], ["asm2", "asm", 4, 2, "Montagem"]
+  ];
+  var STATIONS = ST.map(function (s) { return { id: s[0], type: s[1], c: s[2], r: s[3], name: s[4], x: -3 + s[2], z: -2 + s[3] }; });
+  var BY_ID = Object.create(null);
+  STATIONS.forEach(function (s) { BY_ID[s.id] = s; });
+
+  var ORIGINS = [{ x: -5.3, z: -3.4 }, { x: 5.3, z: -3.4 }, { x: -5.3, z: 3.4 }, { x: 5.3, z: 3.4 }];
+  var SPAWN = { x: 0, z: 1 };
+  var station = function (id) { return typeof id === "string" && BY_ID[id] ? BY_ID[id] : null; };
+  var has = function (o, k) { return typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k); };
+
+  // Colisao dentro da cozinha: retangulo externo e a ilha central.
+  function clampLocal(x, z) {
+    var R = CFG.radius, mx = 2.5 - R, mz = 1.5 - R, ix = 1.5 + R, iz = 0.5 + R;
+    x = Math.max(-mx, Math.min(mx, x));
+    z = Math.max(-mz, Math.min(mz, z));
+    if (Math.abs(x) < ix && Math.abs(z) < iz) {
+      var px = ix - Math.abs(x), pz = iz - Math.abs(z);
+      if (pz <= px) z = z < 0 ? -iz : iz;
+      else x = x < 0 ? -ix : ix;
+    }
+    return { x: x, z: z };
+  }
+
+  // estado inicial das estacoes de uma cozinha
+  function newStations() {
+    var st = {};
+    STATIONS.forEach(function (s) {
+      if (s.type === "sink" || s.type === "board" || s.type === "asm") st[s.id] = { item: null, left: null };
+      else if (s.type === "bowl") st[s.id] = { items: [], left: null };
+      else if (s.type === "pan" || s.type === "oven") st[s.id] = { items: [], cook: null };
+      else if (s.type === "pot") st[s.id] = { items: [], cook: null, water: false, left: null };
+      else if (s.type === "shelf") st[s.id] = { item: null };
+    });
+    return st;
+  }
+
+  // Estacao que o botao vai usar: a mais proxima do ponto a frente do cozinheiro, com desvantagem
+  // para a que nao tem nada a fazer agora.
+  function pickStation(kit, orders, lx, lz, yaw) {
+    var fx = lx + Math.sin(yaw) * 0.3, fz = lz + Math.cos(yaw) * 0.3, best = null;
+    STATIONS.forEach(function (s) {
+      if (Math.hypot(lx - s.x, lz - s.z) > CFG.reach) return;
+      var acts = actionsFor(kit, s.id, orders);
+      var idle = !acts.length && !(kit.work && kit.work.s === s.id);
+      var d = Math.hypot(fx - s.x, fz - s.z) + (idle ? 0.45 : 0);
+      if (!best || d < best.d) best = { sid: s.id, acts: acts, d: d };
+    });
+    return best || { sid: null, acts: [] };
+  }
+
+  var phase = function (c) {
+    if (!c) return null;
+    return c.el < c.ms ? "raw" : c.el < c.ms + c.win ? "ready" : c.el < c.ms + c.win + c.burn ? "over" : "burnt";
+  };
+
+  var nameOf = function (it) {
+    if (!it) return "";
+    if (it.k === "prato" && it.d) return RECIPES[it.d].name;
+    if (it.k === "prato" && it.c && it.c.length) return "Prato montando";
+    if (it.k === "massa" && it.c && it.c.length) return "Pizza montando";
+    if (it.k === "alga" && it.c && it.c.length) return "Sushi montando";
+    return ITEMS[it.k] || it.k;
+  };
+  var cleanPlate = function (it) { return !!it && it.k === "prato" && !(it.c && it.c.length); };
+
+  function subset(list, of) {
+    var left = of.slice();
+    return list.every(function (k) { var i = left.indexOf(k); if (i < 0) return false; left.splice(i, 1); return true; });
+  }
+  function dishOf(comps) {
+    for (var id in RECIPES) if (RECIPES[id].plate.length === comps.length && subset(comps, RECIPES[id].plate)) return id;
+    return null;
+  }
+  function canPlate(comps, k) {
+    var next = comps.concat(k);
+    return Object.keys(RECIPES).some(function (id) { return subset(next, RECIPES[id].plate); });
+  }
+  function bowlCombo(kinds) {
+    return BOWL.filter(function (b) { return b.need.length === kinds.length && subset(kinds, b.need); })[0] || null;
+  }
+  var bowlAccepts = function (kinds, k) { return BOWL.some(function (b) { return subset(kinds.concat(k), b.need); }); };
+  var panKey = function (items) { return items.map(function (i) { return i.k; }).sort().join("+"); };
+
+  /* O que o botao pode fazer numa estacao. kit = estado da cozinha; orders = pedidos ativos do dono.
+   * A primeira acao e a principal. O servidor so aceita uma acao que esteja nesta lista. */
+  function actionsFor(kit, sid, orders) {
+    var s = station(sid), out = [];
+    if (!s || !kit) return out;
+    var hands = kit.hands, free = hands.some(function (h) { return !h; }), st = kit.st[sid] || null;
+    var working = kit.work && kit.work.s === sid;
+    var add = function (a, l, k) { out.push({ a: a, l: l, k: k }); };
+    var each = function (fn) { hands.forEach(function (it, i) { if (it) fn(it, i); }); };
+    var take = function (it, verb) { if (free && it) add("take", (verb || "Pegar") + " " + nameOf(it).toLowerCase(), it.k); };
+    if (working) return out;
+
+    switch (s.type) {
+      case "fridge":
+      case "pantry":
+        if (free) (s.type === "fridge" ? FRIDGE : PANTRY).forEach(function (k) { add("get:" + k, "Pegar " + ITEMS[k].toLowerCase(), k); });
+        break;
+      case "trash": {
+        var list = [];
+        each(function (it, i) { if (!cleanPlate(it) && it.k !== "prato_sujo") list.push([it.k === "prato" ? 1 : 0, it, i]); });
+        list.sort(function (a, b) { return a[0] - b[0]; }).forEach(function (e) { add("trash:" + e[2], "Jogar fora " + nameOf(e[1]).toLowerCase(), e[1].k); });
+        break;
+      }
+      case "sink":
+      case "board": {
+        var map = s.type === "sink" ? WASH : CHOP, verb = s.type === "sink" ? "Lavar " : "Cortar ";
+        if (!st.item) each(function (it, i) { if (has(map, it.k)) add("put:" + i, verb + (it.k === "prato_sujo" ? "o prato" : nameOf(it).toLowerCase()), it.k); });
+        else if (st.left != null) { add("work", s.type === "sink" ? "Continuar lavando" : "Continuar cortando", st.item.k); take(st.item, "Tirar"); }
+        else take(st.item);
+        break;
+      }
+      case "clean":
+        // quem chega com um prato limpo na mao quer guardar; pegar outro fica no segundo botao
+        each(function (it, i) { if (cleanPlate(it)) add("put:" + i, "Guardar prato", "prato"); });
+        if (kit.clean > 0 && free) add("take", "Pegar prato limpo", "prato");
+        break;
+      case "dirty":
+        if (kit.dirty > 0 && free) add("take", "Pegar prato sujo", "prato_sujo");
+        each(function (it, i) { if (it.k === "prato_sujo") add("put:" + i, "Deixar prato sujo", "prato_sujo"); });
+        break;
+      case "shelf":
+        if (!st.item) each(function (it, i) { add("put:" + i, "Guardar " + nameOf(it).toLowerCase(), it.k); });
+        else take(st.item);
+        break;
+      case "asm": {
+        var b = st.item;
+        if (!b) {
+          each(function (it, i) { if (it.k === "prato" || it.k === "massa" || it.k === "alga" || has(SEASON, it.k)) add("put:" + i, "Colocar " + nameOf(it).toLowerCase(), it.k); });
+          break;
+        }
+        if (st.left != null) { add("work", "Continuar enrolando", "rolo"); break; }
+        var addv = function (it, i) { add("put:" + i, "Adicionar " + nameOf(it).toLowerCase(), it.k); };
+        if (b.k === "prato") each(function (it, i) { if (it.k !== "prato" && it.k !== "prato_sujo" && canPlate(b.c || [], it.k)) addv(it, i); });
+        else if (b.k === "massa") each(function (it, i) { if (PIZZA.indexOf(it.k) >= 0 && (b.c || []).indexOf(it.k) < 0) addv(it, i); });
+        else if (b.k === "alga") {
+          each(function (it, i) { if (SUSHI.indexOf(it.k) >= 0 && (b.c || []).indexOf(it.k) < 0) addv(it, i); });
+          if ((b.c || []).length === SUSHI.length) add("roll", "Enrolar sushi", "rolo");
+        } else if (has(SEASON, b.k)) each(function (it, i) { if (it.k === "tempero") add("put:" + i, "Temperar", "tempero"); });
+        take(b);
+        break;
+      }
+      case "bowl": {
+        var its = st.items, kinds = its.map(function (i) { return i.k; });
+        if (st.left != null) { add("work", "Continuar misturando", "massa_panqueca"); break; }
+        if (its.length === 1 && (kinds[0] === "massa_panqueca" || kinds[0] === "massa_bolo")) { take(its[0]); break; }
+        each(function (it, i) { if (bowlAccepts(kinds, it.k)) add("put:" + i, "Colocar " + nameOf(it).toLowerCase(), it.k); });
+        var combo = bowlCombo(kinds);
+        if (combo) add("mix", "Misturar " + ITEMS[combo.out].toLowerCase(), combo.out);
+        if (its.length && free) add("takeback", "Tirar " + nameOf(its[its.length - 1]).toLowerCase(), its[its.length - 1].k);
+        break;
+      }
+      case "pan":
+      case "pot":
+      case "oven": {
+        var items = st.items, c = st.cook, ph = phase(c);
+        if (ph === "burnt") { add("discard", "Jogar fora o queimado", "queimado"); break; }
+        if (s.type === "pot") {
+          if (st.left != null) { add("work", "Continuar enchendo", "agua"); break; }
+          if (!st.water && !items.length) { add("fill", "Encher de água", "agua"); break; }
+        }
+        var accepts = s.type === "pan" ? PAN : s.type === "pot" ? POT : OVEN;
+        if (!items.length) each(function (it, i) { if (accepts.indexOf(it.k) >= 0) add("put:" + i, (s.type === "oven" ? "Assar " : s.type === "pot" ? "Cozinhar " : "Fritar ") + nameOf(it).toLowerCase(), it.k); });
+        else if (!c) {
+          // esperando o segundo ingrediente (molho da frigideira ou batata+cenoura)
+          var pair = s.type === "pan" ? ["tomate_cortado", "molho"] : ["batata_cortada", "cenoura_cortada"];
+          var missing = pair[0] === items[0].k ? pair[1] : pair[0];
+          each(function (it, i) { if (it.k === missing) add("put:" + i, "Juntar " + nameOf(it).toLowerCase(), it.k); });
+          take(items[0], "Tirar");
+        } else {
+          var res = c.out;
+          if (c.side === 1 && (ph === "ready" || ph === "over")) add("flip", "Virar a panqueca", "panqueca");
+          else if (ph === "raw") {
+            if (items.length === 1 && c.side !== 2 && free) add("take", "Tirar " + nameOf(items[0]).toLowerCase() + " (cru)", items[0].k);
+          } else if (free) add("take", "Retirar " + ITEMS[res].toLowerCase(), res);
+        }
+        break;
+      }
+      case "delivery":
+        each(function (it, i) {
+          if (it.k === "prato" && it.d && (orders || []).some(function (o) { return o.r === it.d; })) add("deliver:" + i, "Entregar " + RECIPES[it.d].name, "prato");
+        });
+        break;
+    }
+    return out;
+  }
+
+  // Tudo que um item ja representa (ex.: tomate cortado tambem conta como "lavado").
+  function implied(kind, into) {
+    if (into[kind]) return into;
+    into[kind] = true;
+    (FROM[kind] || []).forEach(function (k) { implied(k, into); });
+    return into;
+  }
+  function itemKinds(it) {
+    var o = {};
+    if (!it) return o;
+    if (it.k !== "prato") implied(it.k, o);
+    (it.c || []).forEach(function (k) { implied(k, o); });
+    return o;
+  }
+  function kitchenItems(kit) {
+    var list = kit.hands.filter(Boolean);
+    Object.keys(kit.st).forEach(function (id) {
+      var s = kit.st[id];
+      if (s.item) list.push(s.item);
+      if (s.items) list = list.concat(s.items);
+    });
+    return list;
+  }
+  // Progresso de cada pedido: cada item da cozinha conta para um pedido so (o mais urgente que precisa dele).
+  function progress(orders, kit) {
+    var items = kit ? kitchenItems(kit) : [], used = items.map(function () { return false; }), out = {};
+    orders.slice().sort(function (a, b) { return a.due - b.due; }).forEach(function (o) {
+      var rec = RECIPES[o.r], done = rec.steps.map(function () { return false; }), ready = false;
+      items.forEach(function (it, i) {
+        if (used[i]) return;
+        if (it.k === "prato" && it.d === o.r && !ready) { ready = true; used[i] = true; done = done.map(function () { return true; }); }
+      });
+      items.forEach(function (it, i) {
+        if (used[i] || ready || (it.k === "prato" && it.d)) return;
+        var kinds = itemKinds(it), gave = false;
+        rec.steps.forEach(function (s, n) { if (!done[n] && kinds[s[1]]) { done[n] = true; gave = true; } });
+        if (gave) used[i] = true;
+      });
+      out[o.id] = { done: done, ready: ready };
+    });
+    return out;
+  }
+
+  function score(base, q, timeLeft, deadline) {
+    var m = Math.max(0, Math.min(1, (q - 0.5) / 0.5)), t = Math.max(0, Math.min(1, deadline ? timeLeft / deadline : 0)), S = CFG.scoring;
+    return Math.round(base * (0.5 + 0.5 * q)) + Math.round(S.qualityBonus * base * m) + Math.round(S.speedBonus * base * t * m);
+  }
+
+  // Desempate: pontos, pratos perfeitos, menos pedidos vencidos.
+  function rank(rows) {
+    var cmp = function (a, b) { return b.score - a.score || b.perfect - a.perfect || a.lost - b.lost; };
+    return rows.slice().sort(cmp).map(function (r, i, l) {
+      var first = i;
+      while (first > 0 && cmp(l[first - 1], r) === 0) first--;
+      return Object.assign({}, r, { rank: first + 1 });
+    });
+  }
+
+  var api = {
+    CFG: CFG, ITEMS: ITEMS, RECIPES: RECIPES, STATIONS: STATIONS, ORIGINS: ORIGINS, SPAWN: SPAWN, FRIDGE: FRIDGE, PANTRY: PANTRY,
+    WASH: WASH, CHOP: CHOP, COOK: COOK, BOWL: BOWL, SEASON: SEASON, SUSHI: SUSHI, PIZZA: PIZZA,
+    station: station, clampLocal: clampLocal, phase: phase, nameOf: nameOf, cleanPlate: cleanPlate, dishOf: dishOf, bowlCombo: bowlCombo, panKey: panKey,
+    actionsFor: actionsFor, pickStation: pickStation, newStations: newStations, itemKinds: itemKinds, kitchenItems: kitchenItems, progress: progress, score: score, rank: rank
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.PRCozinhaRules = api;
+})(typeof window !== "undefined" ? window : this);
+
+  }
+});
+var require_cozinha_game = __commonJS({
+  "cozinha/game.js"(exports2, module) {
+/* Campeonato de Cozinha — logica autoritativa da partida.
+ * Segue a interface dos minigames do servidor: create(ctx) -> { blueprint, start, onState, onAction, tick, done, ranking, extra, snapshot }.
+ * O cliente so pede acoes; ingredientes, equipamentos, tempos, pedidos, pontos e vitoria sao decididos aqui. */
+"use strict";
+var R = require_cozinha_rules();
+
+var copy = function (v) { return JSON.parse(JSON.stringify(v)); };
+function rng(a) {
+  return function () {
+    a |= 0; a = a + 1831565813 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function createKitchenGame(ctx) {
+  var CFG = R.CFG, clock = ctx.now || Date.now, rnd = rng(ctx.seed | 0), opts = ctx.options || {};
+  var durationMs = ctx.durationMs || CFG.matchMinutes * 60000;
+  var startAt = 0, endAt = 0, last = 0, over = false, ev = null, plan = [];
+  var kitchens = {}, players = {}, seq = [], dirtyK = {}, dirtyO = {};
+  var ids = ctx.roster.map(function (r) { return r.id; });
+
+  // ----- sequencia de pedidos (a mesma para todos) -----
+  var shuffle = function (a) {
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  };
+  var ALL = Object.keys(R.RECIPES);
+  var byDiff = function (d) { return ALL.filter(function (id) { return R.RECIPES[id].diff === d; }); };
+  var easy = shuffle(byDiff("facil")), medium = shuffle(byDiff("media"));
+  seq.push(easy[0], medium[0], easy[1]);
+  Array.prototype.push.apply(seq, shuffle(ALL.filter(function (id) { return seq.indexOf(id) < 0; })));
+  function extend(n) {
+    while (seq.length < n) {
+      var bag;
+      for (var tries = 0; tries < 30; tries++) {
+        bag = shuffle(ALL.slice());
+        if (seq.slice(-3).indexOf(bag[0]) < 0 && seq.slice(-2).indexOf(bag[1]) < 0 && seq.slice(-1).indexOf(bag[2]) < 0) break;
+      }
+      Array.prototype.push.apply(seq, bag);
+    }
+  }
+  function nextRecipe(p, exclude) {
+    var i = p.ptr;
+    for (;; i++) { extend(i + 1); if (!p.used[i] && exclude.indexOf(seq[i]) < 0) break; }
+    p.used[i] = true;
+    while (p.used[p.ptr]) p.ptr++;
+    return seq[i];
+  }
+
+  function newKitchen(slot) {
+    return { slot: slot, hands: [null, null], st: R.newStations(), clean: CFG.plates, dirty: 0, returning: [], work: null, lastAct: -1e9 };
+  }
+  ctx.roster.forEach(function (r) {
+    kitchens[r.id] = newKitchen(r.slot);
+    players[r.id] = { orders: [], score: 0, done: 0, lost: 0, perfect: 0, used: [], ptr: 0, golden: null };
+  });
+
+  var orderUid = 1;
+  function addOrder(pid, exclude, t) {
+    var p = players[pid], active = p.orders.map(function (o) { return o.r; }).concat(exclude || []), r, sp = 0;
+    if (p.golden && active.indexOf(p.golden) < 0) { r = p.golden; p.golden = null; sp = 1; }
+    else r = nextRecipe(p, active);
+    var rec = R.RECIPES[r], ms = CFG.deadline[rec.diff] * 1000;
+    if (ev && ev.name === "rush") ms = Math.round(ms * CFG.events.rushDeadline);
+    p.orders.push({ id: orderUid++, r: r, born: t, due: t + ms, pts: rec.pts, sp: sp });
+    dirtyO[pid] = true;
+  }
+
+  // ----- envio -----
+  function kitchenState(pid) {
+    var k = kitchens[pid], dark = !!(ev && ev.name === "apagao"), st = copy(k.st);
+    Object.keys(st).forEach(function (id) { if (st[id].cook) st[id].cook.run = !dark; });
+    return { slot: k.slot, hands: copy(k.hands), st: st, clean: k.clean, dirty: k.dirty, work: k.work ? { s: k.work.s, left: Math.round(k.work.left), total: k.work.total } : null };
+  }
+  function playerState(pid) {
+    var p = players[pid];
+    return { orders: copy(p.orders), score: p.score, done: p.done, lost: p.lost, perfect: p.perfect };
+  }
+  function flush() {
+    Object.keys(dirtyK).forEach(function (id) { ctx.emit("ck:k", { id: id, k: kitchenState(id), t: last }); });
+    Object.keys(dirtyO).forEach(function (id) { ctx.emit("ck:o", { id: id, p: playerState(id), t: last }); });
+    dirtyK = {}; dirtyO = {};
+  }
+  var fx = function (id, t, extra) { ctx.emit("ck:fx", Object.assign({ id: id, t: t }, extra || {})); };
+
+  function localPos(pid) {
+    var p = ctx.get(pid), o = R.ORIGINS[kitchens[pid].slot];
+    return p ? { x: p.st.x - o.x, z: p.st.z - o.z, p: p } : null;
+  }
+
+  // ----- trabalho manual (lavar, cortar, misturar, enrolar, encher) -----
+  function startWork(pid, sid, ms) {
+    var k = kitchens[pid], at = localPos(pid);
+    k.st[sid].left = ms;
+    k.work = { s: sid, left: ms, total: ms, x: at.x, z: at.z };
+  }
+  function stopWork(pid) {
+    var k = kitchens[pid];
+    if (!k.work) return;
+    k.st[k.work.s].left = Math.round(k.work.left);
+    k.work = null;
+    dirtyK[pid] = true;
+  }
+  var meanQ = function (list) { return list && list.length ? list.reduce(function (a, b) { return a + b; }, 0) / list.length : null; };
+  function finishWork(pid) {
+    var k = kitchens[pid], sid = k.work.s, s = R.station(sid), st = k.st[sid];
+    k.work = null;
+    st.left = null;
+    if (s.type === "sink") {
+      if (st.item.k === "prato_sujo") st.item = { k: "prato", c: [] };
+      else st.item.k = R.WASH[st.item.k];
+    } else if (s.type === "board") st.item.k = R.CHOP[st.item.k];
+    else if (s.type === "bowl") st.items = [{ k: R.bowlCombo(st.items.map(function (i) { return i.k; })).out }];
+    else if (s.type === "asm") {
+      var q = meanQ(st.item.qs);
+      st.item = q === null ? { k: "rolo" } : { k: "rolo", q: q };
+    } else if (s.type === "pot") st.water = true;
+    fx(pid, "feito", { s: sid });
+    dirtyK[pid] = true;
+  }
+
+  function startCook(st) {
+    var def = R.COOK[R.panKey(st.items)];
+    if (!def) return;
+    st.cook = { el: st.items.length === 1 && st.items[0].el || 0, ms: def[1], win: def[2], burn: def[3], out: def[0], side: def[0] === "panqueca" ? 1 : 0, q: 1 };
+  }
+
+  // ----- avanco do tempo -----
+  function step(t) {
+    if (over || !startAt || t <= last) return;
+    var now = Math.min(t, endAt), dt = now - last;
+    var dark = !!(ev && ev.name === "apagao");
+    last = now;
+    ids.forEach(function (pid) {
+      var k = kitchens[pid], p = players[pid];
+      if (k.work) {
+        var at = localPos(pid);
+        if (!at || !at.p.connected || Math.hypot(at.x - k.work.x, at.z - k.work.z) > CFG.workDrift) stopWork(pid);
+        else {
+          k.work.left -= dt;
+          k.st[k.work.s].left = Math.max(1, Math.round(k.work.left));
+          if (k.work.left <= 0) finishWork(pid);
+        }
+      }
+      if (!dark) Object.keys(k.st).forEach(function (sid) {
+        var c = k.st[sid].cook;
+        if (!c) return;
+        var before = R.phase(c);
+        c.el += dt;
+        var after = R.phase(c);
+        if (before !== after) {
+          fx(pid, after === "ready" ? "pronto" : after === "over" ? "passando" : "queimou", { s: sid });
+          dirtyK[pid] = true;
+        }
+      });
+      while (k.returning.length && k.returning[0] <= now) {
+        k.returning.shift();
+        k.dirty++;
+        fx(pid, "prato_sujo");
+        dirtyK[pid] = true;
+      }
+      var gone = p.orders.filter(function (o) { return o.due <= now; });
+      if (gone.length) {
+        var recipes = gone.map(function (o) { return o.r; });
+        p.orders = p.orders.filter(function (o) { return gone.indexOf(o) < 0; });
+        gone.forEach(function (o) {
+          p.lost++;
+          p.score = Math.max(0, p.score - CFG.scoring.expiredPenalty);
+          fx(pid, "expirou", { r: o.r, pts: -CFG.scoring.expiredPenalty });
+          if (now < endAt) addOrder(pid, recipes, now);
+        });
+        dirtyO[pid] = true;
+      }
+    });
+    if (now >= endAt) { over = true; return; }
+    if (ev && now >= ev.until) {
+      ev = null;
+      ctx.emit("ck:ev", { name: null });
+      ids.forEach(function (id) { dirtyK[id] = true; });
+    }
+    if (plan.length && now >= plan[0].at) startEvent(plan.shift().name);
+  }
+
+  function startEvent(name) {
+    var E = CFG.events, ms = name === "rush" ? E.rushMs : name === "sweets" ? E.sweetsMs : name === "apagao" ? E.blackoutMs : 8000;
+    ev = { name: name, until: last + ms };
+    if (name === "especial") {
+      ev.r = ALL[Math.floor(rnd() * ALL.length)];
+      ids.forEach(function (id) { players[id].golden = ev.r; });
+    }
+    ctx.emit("ck:ev", { name: name, ms: ms, r: ev.r || null });
+    ids.forEach(function (id) { dirtyK[id] = true; });
+    flush();
+  }
+
+  // ----- entrega -----
+  function deliver(pid, i, now) {
+    var k = kitchens[pid], p = players[pid], dish = k.hands[i];
+    var order = p.orders.filter(function (o) { return o.r === dish.d; }).sort(function (a, b) { return a.due - b.due; })[0];
+    var q = meanQ(dish.qs);
+    if (q === null) q = 1;
+    var pts = R.score(order.pts, q, order.due - now, order.due - order.born), E = CFG.events;
+    var bonus = 0;
+    if (order.sp) bonus += E.specialBonus;
+    if (ev && ev.name === "rush") bonus += E.rushBonus;
+    if (ev && ev.name === "sweets" && R.RECIPES[order.r].dessert) bonus += E.sweetsBonus;
+    // o bonus de evento tambem depende da qualidade: comida ruim nao rende mais por causa do evento
+    pts += Math.round(order.pts * bonus * Math.max(0, (q - 0.5) / 0.5));
+    p.score += pts;
+    p.done++;
+    if (q === 1) p.perfect++;
+    p.orders.splice(p.orders.indexOf(order), 1);
+    k.hands[i] = null;
+    k.returning.push(now + CFG.plateReturnMs);
+    addOrder(pid, [order.r], now);
+    fx(pid, "entregue", { r: order.r, pts: pts, perfect: q === 1 });
+  }
+
+  // ----- acoes do jogador -----
+  function apply(pid, sid, a, now) {
+    var k = kitchens[pid], s = R.station(sid), st = k.st[sid];
+    var sep = a.indexOf(":"), verb = sep < 0 ? a : a.slice(0, sep), arg = sep < 0 ? "" : a.slice(sep + 1);
+    var free = k.hands[0] ? 1 : 0, i = +arg, it = k.hands[i];
+    stopWork(pid);
+    if (verb === "get") k.hands[free] = { k: arg };
+    else if (verb === "put") {
+      k.hands[i] = null;
+      switch (s.type) {
+        case "sink": st.item = it; startWork(pid, sid, it.k === "prato_sujo" ? CFG.work.washPlate : CFG.work.wash); break;
+        case "board": st.item = it; startWork(pid, sid, CFG.work.chop); break;
+        case "clean": k.clean++; break;
+        case "dirty": k.dirty++; break;
+        case "shelf": st.item = it; break;
+        case "bowl": st.items.push(it); break;
+        case "pan":
+        case "pot":
+        case "oven": st.items.push(it); startCook(st); break;
+        case "asm": {
+          var base = st.item;
+          if (!base) {
+            st.item = it;
+            if (it.k === "massa" || it.k === "alga") it.c = it.c || [];
+          } else if (R.SEASON[base.k]) st.item = { k: R.SEASON[base.k] };
+          else {
+            base.c.push(it.k);
+            if (it.q !== undefined) (base.qs || (base.qs = [])).push(it.q);
+            if (base.k === "prato") {
+              var d = R.dishOf(base.c);
+              if (d) base.d = d;
+            } else if (base.k === "massa" && base.c.length === R.PIZZA.length) st.item = { k: "pizza_crua" };
+          }
+          break;
+        }
+      }
+    } else if (verb === "take") {
+      if (s.type === "clean") { k.clean--; k.hands[free] = { k: "prato", c: [] }; }
+      else if (s.type === "dirty") { k.dirty--; k.hands[free] = { k: "prato_sujo" }; }
+      else if (st.items) {
+        var c = st.cook, ph = R.phase(c);
+        if (c && (ph === "ready" || ph === "over")) {
+          k.hands[free] = { k: c.out, q: Math.min(c.q, ph === "ready" ? 1 : 0.5) };
+          st.items = []; st.cook = null;
+          if (s.type === "pot") st.water = false;
+        } else {
+          var raw = st.items.pop();
+          if (c) { raw.el = c.el; st.cook = null; }
+          k.hands[free] = raw;
+        }
+      } else { k.hands[free] = st.item; st.item = null; if (st.left !== undefined) st.left = null; }
+    } else if (verb === "flip") {
+      st.cook.q = R.phase(st.cook) === "ready" ? 1 : 0.5;
+      st.cook.side = 2;
+      st.cook.el = 0;
+    } else if (verb === "mix") startWork(pid, sid, CFG.work.mix);
+    else if (verb === "roll") startWork(pid, sid, CFG.work.roll);
+    else if (verb === "fill") startWork(pid, sid, CFG.work.fill);
+    else if (verb === "work") startWork(pid, sid, st.left);
+    else if (verb === "takeback") k.hands[free] = st.items.pop();
+    else if (verb === "trash") k.hands[i] = it.k === "prato" ? { k: "prato_sujo" } : null;
+    else if (verb === "discard") { st.items = []; st.cook = null; if (s.type === "pot") st.water = false; }
+    else if (verb === "deliver") deliver(pid, i, now);
+    dirtyK[pid] = true;
+  }
+
+  var spawns = [0, 1, 2, 3].map(function (slot) { return { x: R.ORIGINS[slot].x + R.SPAWN.x, y: 0, z: R.ORIGINS[slot].z + R.SPAWN.z }; });
+
+  return {
+    blueprint: { type: "kitchen", durationMs: durationMs, kitchens: ctx.roster.map(function (r) { return { id: r.id, slot: r.slot }; }), spawns: spawns },
+    start: function (now) {
+      startAt = last = now;
+      endAt = now + durationMs;
+      ids.forEach(function (id) {
+        for (var n = 0; n < CFG.orders; n++) addOrder(id, [], now);
+        dirtyK[id] = true;
+      });
+      if (opts.events !== false && durationMs >= 90000) {
+        var names = shuffle(["rush", "sweets", "especial", "apagao"]);
+        plan = CFG.events.at.map(function (f, i) { return { at: now + Math.round(durationMs * f), name: names[i] }; });
+      }
+      flush();
+      // a tela so sabe quando a partida acaba por este aviso: na contagem regressiva o fim ainda nao existe
+      ctx.emit("ck:s", this.snapshot());
+    },
+    onState: function (p) {
+      var k = kitchens[p.id];
+      if (!k) return;
+      var o = R.ORIGINS[k.slot], x = p.st.x - o.x, z = p.st.z - o.z, c = R.clampLocal(x, z);
+      if (Math.hypot(c.x - x, c.z - z) > 0.35) ctx.teleport(p, { x: o.x + c.x, y: 0, z: o.z + c.z });
+    },
+    onAction: function (p, type, d) {
+      if (!p || !kitchens[p.id]) return;
+      var now = clock(), kit = kitchens[p.id];
+      if (type === "sync") {
+        if (startAt && now - (kit.lastSync || 0) >= 1000) { kit.lastSync = now; step(now); flush(); ctx.emitTo(p, "ck:s", this.snapshot()); }
+        return;
+      }
+      if (type !== "do" || !d || typeof d.s !== "string" || typeof d.a !== "string") return;
+      if (!startAt || now >= endAt) return;
+      step(now);
+      var k = kitchens[p.id], s = R.station(d.s);
+      if (!s || over || now - k.lastAct < CFG.actionGapMs) return flush();
+      var at = localPos(p.id);
+      if (!at || Math.hypot(at.x - s.x, at.z - s.z) > CFG.reach + CFG.reachSlack) return flush();
+      var allowed = R.actionsFor(k, d.s, players[p.id].orders).some(function (x) { return x.a === d.a; });
+      if (allowed) {
+        k.lastAct = now;
+        apply(p.id, d.s, d.a, now);
+      }
+      flush();
+    },
+    tick: function (now) { step(now); flush(); },
+    startEvent: startEvent,
+    done: function () {
+      return ids.every(function (id) { var p = ctx.get(id); return !(p && p.connected); });
+    },
+    ranking: function () {
+      return R.rank(ids.map(function (id) {
+        var p = players[id];
+        return { id: id, score: p.score, perfect: p.perfect, lost: p.lost, done: p.done };
+      })).map(function (r) { return { id: r.id, rank: r.rank, value: r.score, detail: { done: r.done, lost: r.lost, perfect: r.perfect } }; });
+    },
+    extra: function () { return { cozinha: true }; },
+    snapshot: function () {
+      var out = { t: last, endAt: endAt, kitchens: {}, players: {}, ev: ev ? { name: ev.name, ms: Math.max(0, ev.until - last), r: ev.r || null } : null };
+      ids.forEach(function (id) { out.kitchens[id] = kitchenState(id); out.players[id] = playerState(id); });
+      return out;
+    }
+  };
+}
+
+module.exports = { createKitchenGame: createKitchenGame };
+
   }
 });
 
@@ -1057,6 +1825,8 @@ var require_rooms = __commonJS({
           round: this.round,
           totalRounds: this.totalRounds,
           pick: this.pick,
+          kitchenMin: this.kitchenMin || require_cozinha_rules().CFG.matchMinutes,
+          kitchenEvents: this.kitchenEvents !== false,
           players: this.players.map((p) => P.publicPlayer(p, this.hostId)),
           minigames: publicList(),
           standings: M.standings(this.players)
@@ -1165,6 +1935,8 @@ var require_rooms = __commonJS({
           this.pick = ready.includes(d.game) ? [d.game] : ready; // compatibilidade: "random" = todos
         }
         if (Number.isInteger(d.rounds)) this.totalRounds = Math.min(8, Math.max(1, d.rounds));
+        if (require_cozinha_rules().CFG.matchOptions.includes(d.kitchenMin)) this.kitchenMin = d.kitchenMin;
+        if (typeof d.kitchenEvents === "boolean") this.kitchenEvents = d.kitchenEvents;
         this.push();
         return { ok: true };
       }
@@ -1183,6 +1955,7 @@ var require_rooms = __commonJS({
         return { ok: true };
       }
       beginRound(def) {
+        if (def.durationFor) def = { ...def, durationMs: def.durationFor(this) };
         clearInterval(this.tickTimer);
         const now = Date.now();
         this.nextDef = null;
@@ -1194,6 +1967,8 @@ var require_rooms = __commonJS({
         this.results = null;
         this.game = def.create({
           roster,
+          durationMs: def.durationMs,
+          options: { events: this.kitchenEvents !== false },
           memo: this.memo || (this.memo = {}), // lembrança da sala entre rodadas (ex.: quem já foi caçador)
           seed: Math.random() * 2 ** 31 | 0,
           get: (id) => this.find(id),
