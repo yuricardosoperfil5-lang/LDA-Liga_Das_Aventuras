@@ -2,7 +2,7 @@
 
 Jogo de festa (party game) multijogador em 3D, direto no navegador, para celular e desktop. Reúne **6 minijogos** em partidas rápidas para **2 a 4 jogadores**, com 6 personagens jogáveis.
 
-> **Jogar agora:** https://partygame-4b6x.onrender.com/
+> **Jogar agora:** https://liga-das-aventuras.onrender.com/
 
 **Versão atual: 1.5.0** (26/12/2026) — novo minijogo Campeonato de Cozinha.
 
@@ -64,7 +64,7 @@ Menu de configurações com abas de áudio, controles, câmera, gráficos e mais
 
 Basta abrir no navegador:
 
-> https://partygame-4b6x.onrender.com/
+> https://liga-das-aventuras.onrender.com/
 
 Funciona em desktop e celular (no celular, gire para a horizontal). Crie uma sala e compartilhe o código com os amigos, ou entre com o código de uma sala existente.
 
