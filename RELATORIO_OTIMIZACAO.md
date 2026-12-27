@@ -456,3 +456,28 @@ Nível inicial no Auto: computador = alta; celular = média; celular fraco (≤ 
 ## Apêndice B — Pacote de testes
 
 `testes-otimizacao.zip` contém: `testes/` (scripts Node/Playwright e Python usados aqui), `patches/` (o módulo `PRPerf` legível e as trocas de texto, uma a uma, para auditar o que mudou no `index.html`, que é um arquivo único e minificado), `resultados/` (saída bruta de cada medição citada) e `imagens/` (folhas de comparação). O `LEIAME.md` do pacote explica como montar os servidores e rodar cada script.
+
+---
+
+## Atualização de 27/12/2026 — Infraestrutura e ping (servidor na Virgínia)
+
+As seções anteriores tratam do desempenho **dentro do aparelho do jogador** (gráficos, memória, rede do cliente). Esta atualização registra a otimização do outro lado: **onde o servidor fica**, que é o que mais pesa no ping de quem joga do Brasil.
+
+### O problema
+
+O servidor do LDA rodava na região **Oregon** do Render (costa oeste dos Estados Unidos) — uma das regiões mais distantes possíveis dos jogadores brasileiros. Como o Render não tem região no Brasil nem na América do Sul (as opções são Oregon, Ohio e Virgínia nos EUA, Frankfurt na Alemanha e Singapura), a região mais próxima do Brasil é a **Virgínia** (costa leste).
+
+Ping, em resumo, é o tempo que uma mensagem leva para ir do aparelho do jogador até o servidor e voltar. Quanto maior a distância física, maior esse tempo — nenhuma otimização de código compensa um servidor do outro lado do continente.
+
+### O que foi feito
+
+1. **Novo serviço criado na Virgínia** (27/12/2026), a partir do mesmo repositório e da mesma branch `main`, no plano gratuito: `Liga_Das_Aventuras`, endereço **https://liga-das-aventuras.onrender.com/**. O nome do serviço também resolveu um incômodo antigo: o endereço agora tem o nome do jogo, em vez do genérico `partygame-4b6x`.
+2. **Correção de configuração**: o serviço novo inicialmente respondia só com um JSON de status, sem entregar o jogo. A causa era a variável de ambiente `CLIENT_DIR=.`, que existia no serviço antigo e faltava no novo. Sem ela, o `server.js` procura o cliente numa pasta `../client` que não existe no repositório, e a rota `/` devolve `{"client": false}`. Com a variável copiada, o endereço novo passou a entregar o jogo normalmente.
+3. **Medição comparativa**: foi criado um medidor de ping que testa os dois servidores a partir do aparelho do jogador (10 medições em cada um, alternando, com aquecimento descartado). No teste feito no Brasil, **a Virgínia respondeu mais rápido que o Oregon**, como esperado pela distância menor.
+4. **Links atualizados**: os links do README apontam para o endereço da Virgínia. Restam duas referências ao endereço antigo dentro do `index.html` (`canonical` e `og:url`), que não afetam o jogo e serão trocadas na próxima atualização do cliente.
+
+### Estado atual e limites
+
+- O serviço antigo de Oregon **continua existindo como reserva**, no endereço `partygame-4b6x.onrender.com`. Dormindo (após 15 minutos sem visitas), ele não consome das 750 horas gratuitas mensais compartilhadas; ele só acorda se alguém abrir o link antigo ou quando uma atualização no GitHub dispara deploy nos dois serviços.
+- A Virgínia é uma melhora, não o ideal: o servidor continua fora do Brasil. Um servidor em território brasileiro reduziria o ping bem mais, e fica como possibilidade futura.
+- Vale registrar a distinção: **separar o cliente em módulos** (um arquivo por minijogo, trabalho em andamento) melhora o **carregamento inicial** e a manutenção, mas **não melhora o ping** durante a partida. Ping depende de distância até o servidor, da internet de cada jogador e da quantidade/tamanho das mensagens trocadas por segundo — esta última já foi atacada na otimização v3 (−87% de tráfego de jogador parado).
