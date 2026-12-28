@@ -26,8 +26,6 @@ Mande para o Claude o arquivo da tabela **junto com o `contexto-do-lda.md`** e d
 | o Esconde-Esconde | `minijogos/esconde-esconde.js` | 3,6 MB |
 | a Bola Gigante | `minijogos/bola.js` | 1,5 MB |
 | a Corrida de Obstáculos | `minijogos/obstaculos.js` | pequeno |
-| a Corrida nas Alturas | `minijogos/corrida.js` | pequeno |
-| a Caça aos Cristais | `minijogos/cristais.js` | pequeno |
 | os 6 heróis | `compartilhado/personagens.js` | 5,2 MB |
 | cliques, passos, som de vitória, música | `compartilhado/sons-gerais.js` | 3,6 MB |
 | tela inicial, configurações ⚙, controles, câmera, visual geral | `jogo/tela-inicial.js` | 2,2 MB |
@@ -44,7 +42,6 @@ Observações:
 
 - Os arquivos grandes têm modelos 3D e sons escritos dentro deles. Use uma conversa em que o Claude consiga abrir arquivos e rodar código, para ele ler por partes.
 - Se uma mudança precisar de outro arquivo, o Claude vai pedir pelo nome.
-- As duas corridas têm cada uma a sua cópia do caminho. Mudar uma não muda a outra.
 - Se a mudança num minijogo mexer na regra de vários jogadores ao mesmo tempo (quem pontua, quem é pego, tempos da partida), mande junto o `server.js`.
 - Nunca mexa no `package.json` sem necessidade: é ele que diz ao Render como ligar o servidor.
 

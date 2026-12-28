@@ -18,10 +18,10 @@
        .ic-NOME do CSS, sem emoji], nome, descrição,
       XP da recompensa de 15 a 50 e a função ok). `ok(p, c)` recebe o perfil `p` (contadores abaixo) e o evento `c`
       que acabou de acontecer, com c.level (nível atual):
-        c.kind === "round"  : { rank, points, players, game, value }   (game: corrida | obstaculos | cristais | bola)
+        c.kind === "round"  : { rank, points, players, game, value }   (game: obstaculos | bola | esconde | cozinha)
         c.kind === "match"  : { champion, players }
-        c.kind === "goal" | "finish" | { kind:"collect", v }
-      Contadores em `p`: xp, rodadas, vitorias, partidas, titulos, gols, cristais, chegadas.
+        c.kind === "goal" | "finish"
+      Contadores em `p`: xp, rodadas, vitorias, partidas, titulos, gols, chegadas.
       Para um contador novo: acrescente o nome em NUMS e no `applyEvent` de hub-core.js (bloco "Task: contadores").
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
@@ -108,8 +108,6 @@ window.PR_ACHIEVEMENTS = [
   { id: "veterano", icone: "vet", nome: "Veterano", desc: "Jogue 5 partidas", xp: 30, ok: (p) => p.partidas >= 5 },
   { id: "pegando_jeito", icone: "fire", nome: "Pegando o jeito", desc: "Vença 3 rodadas", xp: 25, ok: (p) => p.vitorias >= 3 },
   { id: "artilheiro", icone: "ball", nome: "Artilheiro", desc: "Marque um gol na Bola Gigante", xp: 20, ok: (p) => p.gols >= 1 },
-  { id: "cacador", icone: "gem", nome: "Caçador de cristais", desc: "Colete 10 cristais em uma rodada", xp: 30, ok: (p, c) => c.kind === "round" && c.game === "cristais" && c.value >= 10 },
-  { id: "chegada", icone: "flag", nome: "Linha de chegada", desc: "Cruze a chegada em uma corrida", xp: 20, ok: (p) => p.chegadas >= 1 },
   { id: "festeiro", icone: "balloons", nome: "Festeiro", desc: "Jogue uma rodada com 4 jogadores", xp: 25, ok: (p, c) => c.kind === "round" && c.players >= 4 },
   { id: "nivel5", icone: "star", nome: "Nível 5", desc: "Chegue ao nível 5", xp: 40, ok: (p, c) => c.level >= 5 }
 ];
@@ -128,7 +126,7 @@ window.PR_NOTE.src = "data:image/webp;base64,UklGRvgLAABXRUJQVlA4WAoAAAAQAAAAXwA
 (() => {
 "use strict";
 const KEY = "pr.profile", MAXV = 1e7;
-const NUMS = ["xp", "rodadas", "vitorias", "partidas", "titulos", "gols", "cristais", "chegadas"];
+const NUMS = ["xp", "rodadas", "vitorias", "partidas", "titulos", "gols", "chegadas"];
 
 const newProfile = () => { const p = { conquistas: {}, novidadeVista: "" }; NUMS.forEach((k) => { p[k] = 0; }); return p; };
 
@@ -174,7 +172,6 @@ function applyEvent(p, ev) {
     if (ev.champion) { p.titulos++; gain += X.champion; }
   } else if (ev.kind === "goal") p.gols++;
   else if (ev.kind === "finish") p.chegadas++;
-  else if (ev.kind === "collect") p.cristais += Number(ev.v) > 0 ? Math.floor(ev.v) : 1;
   p.xp += gain;
   // ---- conquistas: repete até estabilizar, porque a recompensa em XP pode subir o nível ----
   const unlocked = [];
@@ -285,7 +282,7 @@ function renderProfileModal() {
   $("profLvl").textContent = "Nível " + li.level;
   $("profBar").style.width = li.pct + "%";
   $("profXp").textContent = Math.floor(li.into) + " / " + li.need + " XP";
-  const rows = [["Partidas", "partidas"], ["Títulos", "titulos"], ["Rodadas", "rodadas"], ["Vitórias", "vitorias"], ["Gols", "gols"], ["Cristais", "cristais"], ["Chegadas", "chegadas"], ["XP total", "xp"]];
+  const rows = [["Partidas", "partidas"], ["Títulos", "titulos"], ["Rodadas", "rodadas"], ["Vitórias", "vitorias"], ["Gols", "gols"], ["Chegadas", "chegadas"], ["XP total", "xp"]];
   $("profStats").innerHTML = rows.map(([l, k]) => `<div class="stat"><b>${profile[k]}</b><small>${l}</small></div>`).join("");
 }
 const fmtDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? m[3] + "/" + m[2] + "/" + m[1] : ""; };
@@ -437,7 +434,6 @@ function init(a) {
   }));
   app.net.on("festival:final", guard((d) => award({ kind: "match", champion: (d.champions || []).includes(me()), players: (d.standings || []).length })));
   app.net.on("g:goal", guard((d) => { if (d.by && d.by === me()) award({ kind: "goal" }); }));
-  app.net.on("g:collect", guard((d) => { if (d.by === me()) award({ kind: "collect", v: d.v }); }));
   app.net.on("g:finish", guard((d) => { if (d.id === me()) award({ kind: "finish" }); }));
 
   /* "Sair da partida" (menu ⚙). Anfitrião: todos voltam ao lobby, na mesma sala, para acertar a configuração.

@@ -55,8 +55,8 @@ Cores dos jogadores, pela ordem de entrada: `#ff4d6d #4dabf7 #ffd43b #51cf66`.
 
 ## 4. Como um minijogo se registra
 
-Minijogos atuais (id · arquivo · ordem): `corrida` corrida.js 1 · `obstaculos` obstaculos.js 2 ·
-`cristais` cristais.js 3 · `bola` bola.js 4 · `esconde` esconde-esconde.js 5 · `cozinha` cozinha.js 6.
+Minijogos atuais (id · arquivo · ordem): `obstaculos` obstaculos.js 2 · `bola` bola.js 4 ·
+`esconde` esconde-esconde.js 5 · `cozinha` cozinha.js 6.
 
 O mesmo arquivo roda no servidor (Node) e no celular:
 
@@ -109,7 +109,7 @@ rock_single_A/B/C, tent, tree_single_A/B, trees_A_small, trees_A_medium, trees_B
 
 **Servidor → celular:** `room:state`, `round:preparar`, `round:countdown`, `round:go`, `round:results`,
 `festival:final`, `match:aborted`, `snap`, `g:respawn`, `p:correct`, e os eventos de cada jogo
-(`g:cp`, `g:fall`, `g:finish`, `g:spawn`, `g:collect`, `g:kickoff`, `g:push`, `g:kick`, `g:goal`, `g:over`, `ck:*`, ...).
+(`g:cp`, `g:fall`, `g:finish`, `g:spawn`, `g:kickoff`, `g:push`, `g:kick`, `g:goal`, `g:over`, `ck:*`, ...).
 Qualquer evento chega a `ctx.net.on("nome", fn)`, que devolve a função para desligar.
 
 ## 6. Rodada e pontuação
