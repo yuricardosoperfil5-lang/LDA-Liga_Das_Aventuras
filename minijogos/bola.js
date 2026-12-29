@@ -34,7 +34,7 @@ function servidor(lda) {
       const ZV = { vx: 0, vz: 0 }, vel = (id, now) => { const o = pv[id]; return o && now - o.t < 300 ? o : ZV; }; // velocidade estimada; sem estado há >300 ms vale 0 (jogador parado não "empurra" com velocidade antiga)
       let last = 0, frozenUntil = 0, resetAt = 0, lastTouch = null, state = "play";
       // quiques da bola para o som no cliente: guarda o mais forte do tick (k: 0 chão, 1 parede, 2 trave/travessão, 3 rede)
-      let bo = null, boAt = 0;
+      let bo = null, boAt = 0, hitAt = -1e9; // hitAt: hora do último toque na bola (para somar toques simultâneos)
       const hit = (k, sp) => { if (sp > 2.5 && (!bo || sp > bo.s)) bo = { k, s: r2(sp), x: r2(b.x), z: r2(b.z) }; };
       const mouth = (x, y) => Math.abs(x) < GW - 0.3 && y < GH - 0.2; // a bola só passa pela boca do gol
       const step = (dt) => {
@@ -100,7 +100,13 @@ function servidor(lda) {
           if (hitBall) {
             let ax = dx / d * 0.6 + fx * 0.4, az = dz / d * 0.6 + fz * 0.4; const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
             const v = vel(p.id, t); power = 14 + Math.min(5, Math.hypot(v.vx, v.vz) * 0.6);
-            b.vx = ax * power + v.vx * 0.25; b.vz = az * power + v.vz * 0.25; b.vy = 4.5; lastTouch = p.id;
+            if (t - hitAt < 150) { // dois toques quase ao mesmo tempo: os dois contam e se somam (a bola sobe)
+              b.vx += ax * power + v.vx * 0.25; b.vz += az * power + v.vz * 0.25; b.vy = Math.min(9, b.vy + 4.5);
+              const spk = Math.hypot(b.vx, b.vz); if (spk > 26) { b.vx *= 26 / spk; b.vz *= 26 / spk; }
+            } else {
+              b.vx = ax * power + v.vx * 0.25; b.vz = az * power + v.vz * 0.25; b.vy = 4.5;
+            }
+            hitAt = t; lastTouch = p.id;
           }
           for (const r of roster) {
             if (r.id === p.id || team[r.id] === team[p.id]) continue; const q = get(r.id); if (!q || !q.connected) continue;
@@ -189,6 +195,17 @@ async function PRSbuild(ctx) {
   gnd.traverse(function (o) { if (/goal|corner/i.test(o.name || '')) o.visible = false; if (o.isMesh) o.receiveShadow = true; });
   g.add(gnd);
   for (var s = -1; s <= 1; s += 2) { var gl = md[1].clone(true); gl.position.set(0, 0, s * HL); if (s > 0) gl.rotation.y = Math.PI; gl.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); g.add(gl); }
+  // cor do dono de cada gol (o time que o defende): gol em +z é do azul (1), gol em -z é do vermelho (0)
+  var GCOL = [0xff4d6d, 0x4dabf7], gmats = [];
+  for (var s2 = -1; s2 <= 1; s2 += 2) {
+    var gc = GCOL[s2 > 0 ? 1 : 0];
+    var fm = new ba({ color: gc, emissive: gc, emissiveIntensity: 0.6, transparent: true, opacity: 0.55, roughness: 0.5, depthWrite: false, side: 2 }); gmats.push(fm);
+    var fg = new Os(2 * GW + 0.6, 3.2); PRgeo.push(fg);                       // faixa no chão, em frente à boca do gol
+    var fl = new It(fg, fm); fl.rotation.x = -Math.PI / 2; fl.position.set(0, 0.04, s2 * (HL - 1.8)); g.add(fl);
+    var bm = new ba({ color: gc, emissive: gc, emissiveIntensity: 0.5, roughness: 0.4, side: 2 }); gmats.push(bm);
+    var bg2 = new Os(2 * GW + 0.6, 0.8); PRgeo.push(bg2);                     // faixa no alto, acima do travessão
+    var bn = new It(bg2, bm); bn.position.set(0, GH + 0.6, s2 * (HL + 0.02)); if (s2 < 0) bn.rotation.y = Math.PI; g.add(bn);
+  }
   var wm = new ba({ color: 0xffffff, roughness: 0.7 });
   var board = function (w, x, z, r) { var bgeo = new Os(w, 0.9); PRgeo.push(bgeo); var m = new It(bgeo, wm); m.position.set(x, 0.45, z); m.rotation.y = r; m.receiveShadow = true; g.add(m); };
   board(2 * HL, HW, 0, -Math.PI / 2); board(2 * HL, -HW, 0, Math.PI / 2);                                    // laterais
@@ -289,7 +306,7 @@ async function PRSbuild(ctx) {
       if (motor.jogadorLocal) motor.jogadorLocal.group.position.set(P.x, P.y, P.z);
       if (hitUntil && now > hitUntil) { hitUntil = 0; P.want = ''; } // devolve o controle da animação ao jogo
     },
-    dispose: function () { alive = false; root.remove(g); yr.clear(); PRoff.forEach(function (f) { f(); }); PRoff.length = 0; PRgeo.forEach(function (k) { k.dispose(); }); wm.dispose(); PRPerf.disposeTree(g); if (hudEl.parentNode) hudEl.parentNode.removeChild(hudEl); P.want = '';
+    dispose: function () { alive = false; root.remove(g); yr.clear(); PRoff.forEach(function (f) { f(); }); PRoff.length = 0; PRgeo.forEach(function (k) { k.dispose(); }); wm.dispose(); gmats.forEach(function (m) { m.dispose(); }); PRPerf.disposeTree(g); if (hudEl.parentNode) hudEl.parentNode.removeChild(hudEl); P.want = '';
       Nt.lk = null; window.__prBallCamSync = null; window.removeEventListener('keydown', camKey); if (camBtn) { camBtn.hidden = true; camBtn.removeEventListener('pointerdown', camTap); } if (arrow.parentNode) arrow.parentNode.removeChild(arrow); }
   };
 }
