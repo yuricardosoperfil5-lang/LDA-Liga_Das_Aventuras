@@ -455,6 +455,7 @@ function navegador(motor) {
     var eu = posto((quem[me] || jogadores[0]).slot);
     var cenario = mundo(bp.seed);
     var vivo = true, pronto = false, desligar = [], ouvidos = [], relogios = [];
+    var soltaTeclas = window.PRKeys && window.PRKeys.scope("caca"); // teclas próprias da caçada (Configurações > Teclado)
 
     // ------------------------------------------------------------ dados que chegam do servidor
     var cervos = new Map(), pts = {}, balas = bp.balas, fim = 0;
@@ -521,21 +522,17 @@ function navegador(motor) {
     function desenharPlacar() {
       motor.placar.rows(jogadores.map(function (j) { return { nick: j.nick, color: j.color, val: pts[j.id] || 0 }; }));
     }
-    function nomeTecla(acao, padrao) {
-      try {
-        var s = JSON.parse(localStorage.getItem("lda.keys")), c = s.b[acao][0] || s.b[acao][1];
-        var N = { Space: "Espaço", ShiftLeft: "Shift", ShiftRight: "Shift", ArrowUp: "↑", ArrowDown: "↓" };
-        return N[c] || (s.n && s.n[c]) || c.replace(/^(Key|Digit)/, "");
-      } catch (e) { return padrao; }
-    }
     var tempoDica = 0, dicaPC = null;
     function desenharDica() {
       var pc = corpo.classList.contains("pc");
       if (pc === dicaPC) return;
       dicaPC = pc;
+      var k = window.PRKeys;
+      // "teclas: o que faz", só para o que está com alguma tecla
+      var item = function (teclas, texto) { return teclas ? " · " + teclas + ": " + texto : ""; };
       elDica.textContent = pc
-        ? "Mouse mira · botão direito ou " + nomeTecla("jump", "Espaço") + ": luneta · roda ou " + nomeTecla("up", "W") + "/" + nomeTecla("down", "S") +
-          ": zoom · clique ou " + nomeTecla("action", "E") + ": atirar · " + nomeTecla("shiftLock", "Shift") + ": prende o mouse"
+        ? "Mouse mira" + item(k.names("cScope"), "luneta") + item([k.names("cIn"), k.names("cOut")].filter(Boolean).join(" / "), "zoom") +
+          item(k.names("cShoot"), "atirar") + item(k.name("shiftLock"), "prende o mouse")
         : "Arraste para mirar · toque na luneta para aproximar · botão amarelo atira";
     }
 
@@ -589,7 +586,7 @@ function navegador(motor) {
 
     // ------------------------------------------------------------ teclado e mouse
     function ouve(alvo, tipo, f, op) { alvo.addEventListener(tipo, f, op); ouvidos.push([alvo, tipo, f, op]); }
-    var lookZone = document.getElementById("lookZone"), canvas = document.getElementById("gl"), aperto = null;
+    var lookZone = document.getElementById("lookZone"), canvas = document.getElementById("gl");
     var noJogo = function (e) { return e.target === lookZone || e.target === canvas; };
     var configAberta = function () { return !!(window.PRSettingsPanel && window.PRSettingsPanel.isOpen); };
     ouve(window, "keydown", function (e) {
@@ -601,28 +598,9 @@ function navegador(motor) {
       else if (c === "KeyS" || c === "ArrowDown") { e.preventDefault(); ajustaZoom(zoom - 1); }
       else if (c === "KeyC") ajustaZoom((zoom + 1) % ZOOMS.length);
     });
-    ouve(window, "mousedown", function (e) {
-      if (!corpo.classList.contains("pc") || configAberta()) return;
-      var preso = !!document.pointerLockElement;
-      if (replay) { if (preso && e.button === 0) pular(); return; }
-      if (!preso && !noJogo(e)) return;
-      if (e.button === 2) { e.preventDefault(); alternaLuneta(); }
-      else if (e.button === 0) {
-        if (preso) atirar();
-        else aperto = { x: e.clientX, y: e.clientY, t: performance.now() };
-      }
-    }, true);
-    ouve(window, "mouseup", function (e) { // sem Shift Lock: clique sem arrastar atira, arrastar só mira
-      if (e.button !== 0 || !aperto) return;
-      var a = aperto; aperto = null;
-      if (!document.pointerLockElement && performance.now() - a.t < 350 && Math.hypot(e.clientX - a.x, e.clientY - a.y) < 7) atirar();
-    }, true);
+    // no computador, teclas, botões do mouse e roda vêm de Configurações > Teclado:
+    // o jogo recebe sempre Espaço (luneta), W/S (zoom), C (passa pelos zooms), E (atira) e Enter (pula o replay)
     ouve(window, "contextmenu", function (e) { if (document.pointerLockElement || noJogo(e)) e.preventDefault(); }, true);
-    ouve(window, "wheel", function (e) {
-      if (configAberta() || (!document.pointerLockElement && !noJogo(e))) return;
-      e.preventDefault();
-      if (e.deltaY) ajustaZoom(zoom + (e.deltaY < 0 ? 1 : -1));
-    }, { passive: false, capture: true });
     function botao(classe, f) {
       var b = hud.querySelector(classe);
       b.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); vibrar(12); f(); });
@@ -652,6 +630,7 @@ function navegador(motor) {
     function desmontar() {
       if (!vivo) return;
       vivo = false; pronto = false;
+      if (soltaTeclas) soltaTeclas();
       if (replay) terminarReplay();
       desligar.forEach(function (f) { f(); });
       ouvidos.forEach(function (o) { o[0].removeEventListener(o[1], o[2], o[3]); });
