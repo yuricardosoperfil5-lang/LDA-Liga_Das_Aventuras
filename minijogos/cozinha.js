@@ -241,7 +241,6 @@ function createKitchenGame(ctx) {
     var sep = a.indexOf(":"), verb = sep < 0 ? a : a.slice(0, sep), arg = sep < 0 ? "" : a.slice(sep + 1);
     stopWork(pid);
     if (verb === "get") k.hand = { k: arg };
-    else if (verb === "water") k.hand = { k: "agua" };
     else if (verb === "put") {
       k.hand = null;
       switch (s.type) {
@@ -1221,8 +1220,8 @@ return (function () {
   var FRY = { carne: ["carne_frita", 6000, 12000], batata_cortada: ["batata_frita", 6000, 12000], massa: ["panqueca", 5000, 10000] };
   // Panela: entra em qualquer ordem; comeca quando os tres estao dentro
   var SOUPS = [
-  { out: "sopa_carne", need: ["carne_frita", "agua", "tempero"], ms: 10000, win: 15000 },
-  { out: "sopa_cebola", need: ["cebola_cortada", "agua", "tempero"], ms: 10000, win: 15000 }
+  { out: "sopa_carne", need: ["carne_frita", "tempero"], ms: 10000, win: 15000 },
+  { out: "sopa_cebola", need: ["cebola_cortada", "tempero"], ms: 10000, win: 15000 }
   ];
   var BOWL = { out: "massa", need: ["farinha", "ovo", "leite"] };
 
@@ -1231,8 +1230,8 @@ return (function () {
   salada: { name: "Salada", pts: 60, time: 60, ing: [["alface", "cortar"], ["tomate", "cortar"]], plate: ["alface_cortada", "tomate_cortado"] },
   hamburguer: { name: "Hambúrguer", pts: 100, time: 80, ing: [["pao", ""], ["carne", "fritar"], ["alface", "cortar"]], plate: ["pao", "carne_frita", "alface_cortada"] },
   carne_batata: { name: "Carne com Batata", pts: 100, time: 90, ing: [["carne", "fritar"], ["batata", "cortar fritar"]], plate: ["carne_frita", "batata_frita"] },
-  sopa_carne: { name: "Sopa de Carne", pts: 110, time: 100, ing: [["carne", "fritar"], ["agua", ""], ["tempero", ""]], plate: ["sopa_carne"] },
-  sopa_cebola: { name: "Sopa de Cebola", pts: 90, time: 90, ing: [["cebola", "cortar"], ["agua", ""], ["tempero", ""]], plate: ["sopa_cebola"] },
+  sopa_carne: { name: "Sopa de Carne", pts: 110, time: 100, ing: [["carne", "fritar"], ["tempero", ""]], plate: ["sopa_carne"] },
+  sopa_cebola: { name: "Sopa de Cebola", pts: 90, time: 90, ing: [["cebola", "cortar"], ["tempero", ""]], plate: ["sopa_cebola"] },
   panqueca: { name: "Panqueca", pts: 90, time: 90, ing: [["farinha", ""], ["ovo", ""], ["leite", ""]], plate: ["panqueca"] }
   };
 
@@ -1349,9 +1348,7 @@ return (function () {
       if (st.item) {
         if (st.left != null) add("work", "Continuar lavando", "prato_sujo");
         else if (!hand) add("take", "Pegar prato limpo", "prato");
-      } else if (!hand) add("water", "Pegar água", "agua");
-      else if (hand.k === "prato_sujo") add("put", "Lavar prato", "prato_sujo");
-      else if (hand.k === "agua") add("put", "Devolver água", "agua");
+      } else if (hand && hand.k === "prato_sujo") add("put", "Lavar prato", "prato_sujo");
       break;
     case "board":
       if (st.item) {
