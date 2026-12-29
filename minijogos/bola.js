@@ -211,7 +211,7 @@ async function PRSbuild(ctx) {
   var camTap = function (e) { e.preventDefault(); e.stopPropagation(); camBtn.classList.add('down'); setTimeout(function () { camBtn.classList.remove('down'); }, 120); if (PRC.vibrate && navigator.vibrate) navigator.vibrate(12); camToggle(); };
   if (camBtn) { camBtn.hidden = false; camBtn.addEventListener('pointerdown', camTap); }
   window.addEventListener('keydown', camKey); window.__prBallCamSync = camSync; camSync();
-  if (!window.__prCamHint) { window.__prCamHint = 1; setTimeout(function () { if (alive) $t(document.body.classList.contains('pc') ? 'Dica: tecla C trava a câmera na bola' : 'Dica: toque no botão de mira para travar a câmera na bola'); }, 1800); }
+  if (!window.__prCamHint) { window.__prCamHint = 1; setTimeout(function () { if (!alive) return; var k = window.PRKeys ? window.PRKeys.name('ballCam') : 'C'; if (!document.body.classList.contains('pc')) $t('Dica: toque no botão de mira para travar a câmera na bola'); else if (k) $t('Dica: ' + (/^(Mouse|Roda)/.test(k) ? '' : 'tecla ') + k + ' trava a câmera na bola'); }, 1800); }
 
   var B = (snap && snap.ball) || bp.ball, st = { x: B.x, y: B.y, z: B.z, vx: B.vx || 0, vy: B.vy || 0, vz: B.vz || 0, t: performance.now() };
   var rx = st.x, ry = st.y, rz = st.z, sq = 0, score = (snap && snap.score) || [0, 0], hitUntil = 0, lastAC = P.attackCount | 0, camDone = false, done = {};
