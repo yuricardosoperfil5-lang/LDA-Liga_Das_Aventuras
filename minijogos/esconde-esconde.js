@@ -792,6 +792,9 @@ async function PRHbuild(ctx) {
   var root = ctx.root, bp = ctx.blueprint, me = ctx.me, P = ctx.P, net = ctx.net, snap = ctx.snapshot, players = ctx.players;
   var map = bp.map, HUNTER = bp.hunter, isHunter = me === HUNTER, alive = true, loaded = false;
   var PC = function () { return document.body.classList.contains("pc"); };
+  var solta = window.PRKeys && window.PRKeys.scope("esconde"); // teclas próprias deste jogo (Configurações > Teclado)
+  var tecla = function (id, padrao) { return window.PRKeys ? window.PRKeys.name(id) : padrao; }; // para as dicas na tela
+  var dica = function (id, padrao, texto) { var k = tecla(id, padrao); return k ? " · " + k + " = " + texto : ""; };
   var clamp = function (v, a, b) { return v < a ? a : v > b ? b : v; };
   var who = {};
   players.forEach(function (p) { who[p.id] = p; });
@@ -825,7 +828,8 @@ async function PRHbuild(ctx) {
     b.type = "button";
     b.dataset.s = s;
     b.innerHTML = '<img alt="" src="' + ((window.__PRH_THUMBS || {})[s] || "") + '"><span>' + PRH_NAMES[s] + "</span>";
-    b.title = PRH_NAMES[s] + " (tecla " + (i + 1) + ")";
+    var k = tecla("pet" + (i + 1), String(i + 1));
+    b.title = PRH_NAMES[s] + (k ? " (" + (/^(Mouse|Roda)/.test(k) ? "" : "tecla ") + k + ")" : "");
     elPick.querySelector(".g").appendChild(b);
   });
   var markPick = function () {
@@ -908,7 +912,9 @@ async function PRHbuild(ctx) {
   actBtn.innerHTML = '<span class="prhIco"><i class="ic ic-' + (isHunter ? "w_target" : "w_sound") + '"></i></span>' + (isHunter ? "" : '<b class="prhCd" hidden></b>');
   actBtn.setAttribute("aria-label", isHunter ? "Atirar" : "Fazer barulho");
   var actCd = actBtn.querySelector(".prhCd"), elNoise = $("#prhNoise"), lastCd = "";
-  elNoise.innerHTML = '<i class="ic ic-sound"></i> Fazer barulho <kbd>E</kbd><b class="prhCd" hidden></b>';
+  elNoise.innerHTML = '<i class="ic ic-sound"></i> Fazer barulho <kbd></kbd><b class="prhCd" hidden></b>';
+  elNoise.querySelector("kbd").textContent = tecla("action", "E");
+  elNoise.querySelector("kbd").hidden = !tecla("action", "E");
   var drawNoise = function () { // contagem no botão e no painel, só redesenha quando o número muda
     var key = bp.hiders.map(secsLeft).join();
     if (key === lastCd) return;
@@ -942,23 +948,19 @@ async function PRHbuild(ctx) {
   var shift = false;
   var onKey = function (e) {
     if (e.key === "Shift") shift = e.type === "keydown";
-    if (e.type === "keydown" && /^Digit[1-8]$/.test(e.code) && !elPick.hidden) choose(bp.list[+e.code.slice(5) - 1]);
+    if (e.type !== "keydown") return;
+    if (/^Digit[1-8]$/.test(e.code) && !elPick.hidden) choose(bp.list[+e.code.slice(5) - 1]);
+    // no computador: o que você escolheu em Configurações > Teclado para atirar e para a escolha de bicho
+    if (e.code === "LdaAtirar") { _t.unlock(); fire(); }
+    if (e.code === "LdaEscolha" && !e.repeat) { if (!elPick.hidden) pickOpen = false; else if (!elSwap.hidden) pickOpen = true; }
   };
   var onBlur = function () { shift = false; };
-  var down = null, look = document.getElementById("lookZone");
-  var onDown = function (e) {
-    _t.unlock();
-    down = e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
-  };
-  var onUp = function (e) {
-    if (down && PC() && isHunter && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 7 && performance.now() - down.t < 350) fire();
-    down = null;
-  };
+  var look = document.getElementById("lookZone");
+  var onDown = function () { _t.unlock(); }; // o tiro com o mouse chega pelo "LdaAtirar"
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
   addEventListener("blur", onBlur);
   look.addEventListener("pointerdown", onDown);
-  look.addEventListener("pointerup", onUp);
 
   // ------------------------------------------------------------------ quem é quem / onde está
   var charOf = function (id) { return id === me ? motor.jogadorLocal : (Fa.get(id) || {}).ch; };
@@ -1107,8 +1109,9 @@ async function PRHbuild(ctx) {
     phase = "hunt";
     huntEndsAt = d.huntEndsAt;
     noiseAt = Object.assign({}, d.noiseAt);
-    if (isHunter) $t(PC() ? "Vá caçar! Mire e clique (ou tecla E) para atirar" : "Vá caçar! Mire e toque no botão de mira para atirar");
-    else $t(nick(HUNTER) + " está solto! Faça barulho antes da contagem zerar" + (PC() ? " · E = barulho · Shift = correr" : ""), "gun");
+    var atira = [tecla("shoot", "Clique"), tecla("action", "E")].filter(Boolean).join(" ou ");
+    if (isHunter) $t(!PC() ? "Vá caçar! Mire e toque no botão de mira para atirar" : atira ? "Vá caçar! Mire e aperte " + atira + " para atirar" : "Vá caçar! Escolha uma tecla para atirar em Configurações > Teclado");
+    else $t(nick(HUNTER) + " está solto! Faça barulho antes da contagem zerar" + (PC() ? dica("action", "E", "barulho") + dica("run", "Shift", "correr") : ""), "gun");
     if (window.PartyRushAudio) window.PartyRushAudio.play("kickoff");
   });
   on("g:npcs", function (list) { list.forEach(function (n) { npcData.set(n[0], n); }); });
@@ -1208,7 +1211,7 @@ async function PRHbuild(ctx) {
     removeEventListener("keyup", onKey);
     removeEventListener("blur", onBlur);
     look.removeEventListener("pointerdown", onDown);
-    look.removeEventListener("pointerup", onUp);
+    if (solta) solta();
     delete P.spd;
     delete P.jmp;
     delete P.face;
