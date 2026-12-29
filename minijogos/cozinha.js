@@ -474,7 +474,8 @@ function navegador(motor) {
     // ---------- modelos ----------
     pack.scene.updateMatrixWorld(true);
     var templates = {};
-    pack.scene.children.forEach(function (n) { templates[n.name] = n; });
+    // o carregador renomeia nomes repetidos (ex.: "plate" vira "plate_2" e o prato sumia): vale o nome original
+    pack.scene.children.forEach(function (n) { templates[n.userData.name || n.name] = n; });
     var height = function (name) { return templates[name] ? templates[name].userData.h || 0 : 0; };
     function spawn(name, x, y, z, ry, s) {
       var t = templates[name];
@@ -585,6 +586,10 @@ function navegador(motor) {
               st.knife = lone("knife", st.rest[0], st.rest[1], st.rest[2], ry + Math.PI / 2);
               st.parts.pop(); // a faca nao entra no brilho: ela se mexe
             }
+            if (s.type === "clean") {
+              var tray = new E.Mesh(own(new E.Box(0.9, 0.03, 0.9)), own(new E.Std({ color: "#2f7fd6" })));
+              tray.position.set(x, TOP + 0.015, z); root.add(tray);
+            }
             if (s.type === "bowl") { put("mixer", x, TOP, z, ry); st.top = TOP + 0.12; }
         }
         st.content.position.set(x, 0, z); st.content.rotation.y = ry; root.add(st.content);
@@ -593,6 +598,50 @@ function navegador(motor) {
       return { o: o, st: stations, color: color, fg: fg, fsig: "" };
     });
     flushBatches();
+
+    // ---------- quadro de avisos na parede ----------
+    var boards = ORIGINS.map(function (o) {
+      var low = many === 4 && o.z > 0, w = low ? 1.5 : 2.9, h = low ? 0.7 : 1.3, y = low ? 1 : 1.36, z = o.z - R.KITCHEN.rows / 2 - 0.01;
+      var cv = document.createElement("canvas"); cv.width = 540; cv.height = 230;
+      var tex = own(new E.Tex(cv)); tex.colorSpace = E.SRGB;
+      var wood = new E.Mesh(own(new E.Box(w + 0.16, h + 0.16, 0.06)), own(new E.Std({ color: "#7a461c" })));
+      var face = new E.Mesh(own(new E.Plane(w, h)), own(new E.Basic({ map: tex, toneMapped: false, fog: false })));
+      face.position.z = 0.035;
+      var g = new E.Group(); g.add(wood); g.add(face); g.position.set(o.x - 1.1, y, z); g.rotation.x = -0.6; root.add(g);
+      return { x: o.x - 1.1, top: y + h * 0.41, z: z - h * 0.28, cv: cv, tex: tex, sig: null };
+    });
+    var imgs = {};
+    function img(key) {
+      var i = imgs[key];
+      if (!i && THUMBS[key]) { i = imgs[key] = new Image(); i.onload = function () { boards.forEach(function (b) { b.sig = null; }); }; i.src = THUMBS[key]; }
+      return i && i.complete && i.naturalWidth ? i : null;
+    }
+    var left = function (o, now) { return Math.max(0, Math.min(1, (o.due - now) / (o.due - o.born))); };
+    function drawBoards() {
+      var now = net.serverNow();
+      boards.forEach(function (b, n) {
+        var p = S.p[byIndex[n]], list = p ? p.orders : [];
+        var sig = JSON.stringify(list.map(function (o) { return [o.r, Math.ceil(left(o, now) * 10)]; }));
+        if (sig === b.sig) return;
+        b.sig = sig;
+        var g = b.cv.getContext("2d");
+        g.fillStyle = "#c8955a"; g.fillRect(0, 0, 540, 230);
+        g.fillStyle = "#a9773f"; for (var k = 0; k < 220; k++) g.fillRect(k * 97 % 540, k * 53 % 230, 3, 3);
+        g.fillStyle = "#5c3310"; g.fillRect(150, 6, 240, 46);
+        g.fillStyle = "#ffe29a"; g.textAlign = "center"; g.font = "bold 34px sans-serif"; g.fillText("PEDIDOS", 270, 41);
+        list.slice(0, 2).forEach(function (o, i) {
+          var f = left(o, now), im = img("dish_" + o.r);
+          g.save(); g.translate(145 + i * 250, 142); g.rotate(i ? 0.04 : -0.04);
+          g.fillStyle = i ? "#ffd3e0" : "#fff3a8"; g.fillRect(-108, -76, 216, 156);
+          if (im) g.drawImage(im, -50, -72, 100, 100);
+          g.fillStyle = "#3a1a08"; g.font = "bold 23px sans-serif"; g.fillText(R.RECIPES[o.r].name, 0, 50, 200);
+          g.fillStyle = f > 0.5 ? "#2fa845" : f > 0.25 ? "#e89a00" : "#d63a2f"; g.fillRect(-92, 60, 184 * f, 12);
+          g.beginPath(); g.arc(0, -76, 9, 0, 7); g.fill();
+          g.restore();
+        });
+        b.tex.needsUpdate = true;
+      });
+    }
 
     // ---------- conteudo das estacoes ----------
     function itemObj(it) {
@@ -607,7 +656,7 @@ function navegador(motor) {
     function entries(st, kit) {
       var t = st.s.type, d = kit.st[st.s.id], out = [], top = st.top;
       var add = function (it, x, y, z, s) { out.push([it, x || 0, y, z || 0, s || 1]); };
-      if (t === "clean") for (var i = 0; i < kit.clean; i++) add("plate", 0, TOP + i * 0.06);
+      if (t === "clean") for (var i = 0; i < kit.clean; i++) add("plate", 0, TOP + 0.03 + i * 0.095, 0, 1.45);
       else if (t === "delivery") for (var j = 0; j < kit.dirty; j++) add("plate_dirty", 0.5, TOP + j * 0.06);
       else if (!d) return out;
       else if (t === "pan") {
@@ -762,15 +811,15 @@ function navegador(motor) {
     E.live.clear();
     var dom = el("div"); dom.id = "ck";
     dom.innerHTML =
-      '<div id="ck-world"></div><div id="ck-orders"></div>' +
+      '<div id="ck-world"></div><button type="button" id="ck-ver" hidden></button>' +
       '<div id="ck-corner"><div id="ck-time">6:00</div><div id="ck-score">★ 0</div>' + (many > 1 ? '<button type="button" id="ck-zoom"></button>' : "") + "</div>" +
       '<div id="ck-banner" hidden></div><div id="ck-pop"></div>' +
       '<div id="ck-bottom"><div id="ck-warn" hidden></div><div id="ck-hint" hidden></div></div>' +
-      '<div id="ck-panel" hidden></div><button type="button" id="ck-drop" hidden></button>';
+      '<div id="ck-panel" hidden></div><div id="ck-list" hidden><div class="ck-wood"><h2>📋 PAINEL DE PEDIDOS 👨‍🍳🍴</h2><button type="button" class="ck-x" aria-label="Fechar">✕</button><div id="ck-cards"></div><footer>Prepare os ingredientes e entregue no balcão.</footer></div></div><button type="button" id="ck-drop" hidden></button>';
     // fora de #app: la dentro a camada ficaria por baixo dos controles de toque e nao receberia clique
     document.body.appendChild(dom);
     var $ = function (id) { return dom.querySelector("#" + id); };
-    var ordersBox = $("ck-orders"), world = $("ck-world"), panel = $("ck-panel"), warn = $("ck-warn"), hint = $("ck-hint"), zoomBtn = $("ck-zoom");
+    var ver = $("ck-ver"), list = $("ck-list"), world = $("ck-world"), panel = $("ck-panel"), warn = $("ck-warn"), hint = $("ck-hint"), zoomBtn = $("ck-zoom");
 
     var btn = document.getElementById("btnAction"), btnOld = btn ? btn.innerHTML : "";
     var cur = { sid: null, act: null, sig: null, glow: null }, lastSent = 0;
@@ -783,6 +832,7 @@ function navegador(motor) {
     }
     function primary() {
       if (!ctx.isActive()) return;
+      if (!list.hidden) { list.hidden = true; return; }
       if (!panel.hidden) return closePanel();
       if (!cur.sid || !cur.act) return;
       if (Math.hypot(P.vx || 0, P.vz || 0) < 0.6) P.actT = 0.45; // o personagem faz o gesto de pegar
@@ -793,7 +843,7 @@ function navegador(motor) {
     hint.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); if (e.target.closest("button")) primary(); });
 
     var dropBtn = $("ck-drop"), dropAct = null;
-    function drop() { if (ctx.isActive() && panel.hidden && dropAct) send("chao", dropAct); }
+    function drop() { if (ctx.isActive() && panel.hidden && list.hidden && dropAct) send("chao", dropAct); }
     dropBtn.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); drop(); });
     function updateDrop() {
       var kit = S.k[me], a = kit && ctx.isActive() ? R.floorActs(kit, P.x - origin.x, P.z - origin.z)[0] : null;
@@ -832,6 +882,8 @@ function navegador(motor) {
     });
     function onKey(e) {
       if (e.repeat || /INPUT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
+      if (!list.hidden) { if (e.key === "Escape" || e.code === "KeyP") list.hidden = true; return; }
+      if (e.code === "KeyP" && panel.hidden) return openList();
       if (!panel.hidden) {
         var n = +e.key;
         if (n >= 1 && n <= R.FRIDGE.length) pick(R.FRIDGE[n - 1]);
@@ -851,38 +903,51 @@ function navegador(motor) {
       var list = [kit.hand, kit.st.mesa1 && kit.st.mesa1.item, kit.st.mesa2 && kit.st.mesa2.item];
       return list.some(function (it) { return it && it.k === "prato" && it.d === recipe; });
     }
+    var seen = null, newUntil = 0, verHtml = "";
+    function orders() { var m = S.p[me]; return m ? m.orders.slice().sort(function (a, b) { return a.id - b.id; }) : []; }
     function renderOrders() {
       var mine = S.p[me];
       if (!mine) return;
-      var alive = {};
-      mine.orders.slice().sort(function (a, b) { return a.id - b.id; }).forEach(function (o) {
-        alive[o.id] = 1;
-        var c = cards[o.id];
-        if (!c) {
-          var rec = R.RECIPES[o.r];
-          c = cards[o.id] = { o: o, e: el("article", "ck-order" + (o.sp ? " gold" : "")) };
-          c.e.innerHTML = '<i class="ck-left"><b></b></i><header><strong>' + esc(rec.name) + (o.sp ? " ★" : "") + '</strong><span class="ck-pts">' + o.pts + ' pts</span></header>' +
-            '<ol class="ck-steps">' + rec.ing.map(function (i, n) {
-              var preps = i[1].split(" ").filter(Boolean);
-              return '<li><span class="ck-n">' + (n + 1) + '</span>' + pic(i[0], "ck-ico") + '<span class="ck-txt"><b>' + esc(i[0] === "carne" ? "Carne" : R.ITEMS[i[0]]) + '</b>' +
-                preps.map(function (w) { return '<em>' + pic(PREP[w], "ck-prep") + esc(PREP_TXT[w]) + '</em>'; }).join("") + '</span></li>';
-            }).join("") + '</ol>';
-          c.bar = c.e.querySelector(".ck-left b");
-          ordersBox.appendChild(c.e);
-        }
-        c.o = o;
-        c.e.classList.toggle("ready", ready(o.r));
-      });
-      Object.keys(cards).forEach(function (id) { if (!alive[id]) { cards[id].e.remove(); delete cards[id]; } });
+      var ids = {};
+      orders().forEach(function (o) { ids[o.id] = 1; if (seen && !seen[o.id]) { newUntil = performance.now() + 5000; sound("tick"); } });
+      seen = ids;
       $("ck-score").textContent = "★ " + mine.score;
+      $("ck-cards").innerHTML = orders().map(function (o) {
+        var rec = R.RECIPES[o.r], ok = ready(o.r);
+        return '<article class="ck-card' + (o.sp ? " gold" : "") + (ok ? " ready" : "") + '" data-id="' + o.id + '">' + pic("dish_" + o.r, "ck-dish") +
+          '<div class="ck-mid"><h3>' + esc(rec.name) + (o.sp ? " ★" : "") + (ok ? " ✔ pronto" : "") + "</h3><div class=ck-ings>" + rec.ing.map(function (i) {
+            var prep = i[1].split(" ").filter(Boolean).map(function (w) { return PREP_TXT[w]; }).join(" + ");
+            return '<span class="ck-ing"><span class="ck-sq">' + pic(i[0]) + "</span><small>" + esc(i[0] === "carne" ? "Carne" : R.ITEMS[i[0]]) + (prep ? "<br><em>" + prep + "</em>" : "") + "</small></span>";
+          }).join("") + '</div><div class="ck-tl"><span><i></i></span>⏱ <b></b></div></div><div class="ck-val">+' + o.pts + "<small>pontos</small></div></article>";
+      }).join("");
     }
     function tickOrders(now) {
-      Object.keys(cards).forEach(function (id) {
-        var c = cards[id], o = c.o, f = Math.max(0, o.due - now) / (o.due - o.born), u = f > 0.5 ? "g" : f > 0.25 ? "y" : "r";
-        c.bar.style.width = Math.round(f * 100) + "%";
-        if (c.e.dataset.u !== u) c.e.dataset.u = u;
+      var low = null;
+      orders().forEach(function (o) {
+        var f = left(o, now), c = list.querySelector('.ck-card[data-id="' + o.id + '"]');
+        if (f < 0.25 && (!low || o.due < low.due)) low = o;
+        if (!c) return;
+        c.dataset.u = f > 0.5 ? "g" : f > 0.25 ? "y" : "r";
+        c.querySelector(".ck-tl i").style.width = c.querySelector(".ck-tl b").textContent = Math.round(f * 100) + "%";
       });
+      var fresh = performance.now() < newUntil;
+      var html = "<i>!</i>VER PEDIDOS" + (low ? "<small>⏱ " + Math.ceil(Math.max(0, low.due - now) / 1000) + "s</small>" : fresh ? "<small>Novo!</small>" : "");
+      if (html !== verHtml) ver.innerHTML = verHtml = html;
+      ver.className = low ? "urgent" : fresh ? "fresh" : "";
+      drawBoards();
     }
+    // o botao fica preso ao quadro; se o quadro sair da tela, encosta na borda
+    function placeVer() {
+      ver.hidden = !S.p[me];
+      if (ver.hidden) return;
+      var b = boards[myIndex], p = screenPos(b.x, b.top + 0.1, b.z), w = window.innerWidth, h = window.innerHeight, port = h > w;
+      ver.style.left = Math.max(port ? 90 : 140, Math.min(w - (port ? 90 : 160), p.x)) + "px";
+      ver.style.top = Math.max(port ? 138 : 52, Math.min(h * 0.6, p.y)) + "px";
+    }
+    function openList() { closePanel(); list.hidden = false; newUntil = 0; renderOrders(); tickOrders(net.serverNow()); }
+    ver.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); openList(); });
+    list.addEventListener("pointerdown", function (e) { e.stopPropagation(); if (e.target === list || e.target.closest(".ck-x")) { e.preventDefault(); list.hidden = true; } });
+
     function renderWarn() {
       var kit = S.k[me], msg = "";
       if (kit) {
@@ -902,7 +967,9 @@ function navegador(motor) {
     function label(key, cls, x, y, z, html) {
       var l = labels[key];
       if (!l) { l = labels[key] = { e: el("div", cls), html: null, t: "" }; world.appendChild(l.e); }
-      var p = screenPos(x, y, z), t = "translate3d(" + Math.round(p.x) + "px," + Math.round(p.y) + "px,0)";
+      var p = screenPos(x, y, z);
+      if (cls.indexOf("edge") >= 0) { p.x = Math.max(90, Math.min(window.innerWidth - 90, p.x)); p.y = Math.max(window.innerHeight > window.innerWidth ? 150 : 40, Math.min(window.innerHeight * 0.62, p.y)); }
+      var t = "translate3d(" + Math.round(p.x) + "px," + Math.round(p.y) + "px,0)";
       if (l.t !== t) { l.t = t; l.e.style.transform = t; }
       if (l.html !== html) { l.html = html; l.e.innerHTML = html; }
       if (l.e.hidden) l.e.hidden = false;
@@ -921,7 +988,7 @@ function navegador(motor) {
         var np = screenPos(o.x, 0, o.z + R.KITCHEN.d / 2 + 0.16);
         if (!mine && br && br.width && np.x > br.left - 60 && np.x < br.right + 60 && np.y > br.top - 10) hide("name" + id);
         else label("name" + id, "ck-name" + (mine ? " me" : ""), o.x, 0, o.z + R.KITCHEN.d / 2 + 0.16, '<b style="--c:' + who.color + '">' + esc(mine ? "Você" : who.nick) + " <em>" + score + "</em></b>");
-        Object.keys(kit.st).concat("delivery").forEach(function (sid) {
+        Object.keys(kit.st).concat("delivery", "clean").forEach(function (sid) {
           var st = k.st[sid], d = kit.st[sid], key = id + sid, html = "", lift = 0.42;
           var working = kit.work && kit.work.s === sid;
           if (d && d.cook) {
@@ -940,8 +1007,13 @@ function navegador(motor) {
             html = '<div class="ck-sign' + (go ? " go" : "") + '">' + (go ? "⬇ Entregue aqui" : "Entrega") + "</div>";
             lift = go ? 1.55 : 0.8; // com prato na mao a placa sobe para nao tampar o balao do cozinheiro
           }
+          if (sid === "clean" && mine) {
+            var use = kit.clean > 0 && kit.hand && kit.hand.k !== "prato" && R.canPlate([], kit.hand.k);
+            html = '<div class="ck-sign ck-plates' + (use ? " go" : "") + (kit.clean ? "" : " none") + '">' + pic("plate") + (use ? "⬇ Pegue um prato" : kit.clean ? "Pratos limpos ×" + kit.clean : "Sem pratos limpos") + "</div>";
+            lift = 0.75;
+          }
           if (!html) return hide(key);
-          label(key, "ck-tag", st.x, st.top + lift, st.z, html);
+          label(key, sid === "clean" ? "ck-tag edge" : "ck-tag", st.x, st.top + lift, st.z, html);
         });
       });
     }
@@ -1079,13 +1151,12 @@ function navegador(motor) {
     var cam = E.camera(), sun = E.sun(), oldCam = { fov: cam.fov, far: cam.far }, fog = scene.fog, oldFog = fog ? [fog.near, fog.far] : null;
     // com 3 jogadores a fileira e comprida: a camera comeca na sua cozinha (as vizinhas aparecem dos lados)
     var view = { mine: true, key: "", pos: new E.Vec3(), at: new E.Vec3(), shadow: null, follow: new E.Vec3(origin.x, 0, origin.z), dist: 10, yaw: 0, pitch: 55 * Math.PI / 180 };
-    var PITCH = 55 * Math.PI / 180, FOV = 30, MINE_ZOOM = 0.9;
+    var PITCH = 55 * Math.PI / 180, FOV = 30, MINE_ZOOM = 1;
     function frame() {
       var w = window.innerWidth, h = window.innerHeight, land = w >= h, touch = !document.body.classList.contains("pc");
-      var ordersH = ordersBox.offsetHeight || 80;
       // no celular so o lado do botao de acao fica reservado, para a cozinha aparecer o maior possivel
       var reserve = touch ? ((btn && btn.offsetWidth) || 88) + 10 : 12, lefty = document.body.classList.contains("lefty");
-      var pad = land ? { l: Math.max(reserve, ordersBox.offsetLeft + ordersBox.offsetWidth + 6), r: reserve, t: 6, b: 14 } : { l: 2, r: 2, t: ordersH + 100, b: h * 0.24 };
+      var pad = land ? { l: reserve, r: reserve, t: 40, b: 8 } : { l: 2, r: 2, t: 100, b: h * 0.24 };
       var box = view.mine ? span([origin]) : hall;
       if (view.mine) {
         // quem esta numa ponta ve mais da vizinha em vez de um vazio
@@ -1094,7 +1165,7 @@ function navegador(motor) {
         cx = Math.max(origin.x - room, Math.min(origin.x + room, cx));
         box = [cx - 5.25, cx + 5.25, box[2], box[3]];
       }
-      var back = 1.15;
+      var back = 1.9;
       var pts = [];
       [box[0], box[1]].forEach(function (x) { pts.push([x, 0, box[2]], [x, back, box[2]], [x, 0, box[3]], [x, 0.3, box[3]]); });
       var at = view.at.set((box[0] + box[1]) / 2, 0, (box[2] + box[3]) / 2), dist = 30, aw = w - pad.l - pad.r, ah = h - pad.t - pad.b;
@@ -1116,7 +1187,7 @@ function navegador(motor) {
       if (fog) { fog.near = dist + 30; fog.far = dist + 90; }
     }
     function holdCamera() {
-      var key = window.innerWidth + "x" + window.innerHeight + view.mine + (ordersBox.offsetHeight > 30) + document.body.classList.contains("pc");
+      var key = window.innerWidth + "x" + window.innerHeight + view.mine + document.body.classList.contains("pc");
       var moved = key !== view.key;
       if (moved) { view.key = key; frame(); }
       if (cam.fov !== FOV) { cam.fov = FOV; cam.updateProjectionMatrix(); }
@@ -1127,7 +1198,7 @@ function navegador(motor) {
         var rx = Math.max(0, 5 - halfX), rz = Math.max(0, 4 - halfZ);
         var tx = P.x !== undefined ? P.x - origin.x : 0, tz = P.z !== undefined ? P.z - origin.z : 0;
         view.follow.x += (origin.x + Math.max(-rx, Math.min(rx, tx)) - view.follow.x) * 0.12;
-        view.follow.z += (origin.z + Math.max(-rz, Math.min(rz, tz)) - view.follow.z) * 0.12;
+        view.follow.z += (view.at.z + Math.max(-rz, Math.min(rz, tz)) - view.follow.z) * 0.12;
         cam.position.set(view.follow.x + Math.sin(view.yaw) * d * cp, d * sp, view.follow.z + Math.cos(view.yaw) * d * cp);
         cam.lookAt(view.follow);
         E.nt().yaw = view.yaw;
@@ -1191,6 +1262,7 @@ function navegador(motor) {
         if (ui.hud) { ui.hud = false; renderOrders(); renderWarn(); cur.sig = null; tickOrders(now); }
         updateButton();
         updateDrop();
+        placeVer();
         cookTags();
         liveStations(t);
         animateExtras(t);
@@ -1530,7 +1602,7 @@ return (function () {
   var api = {
   CFG: CFG, ITEMS: ITEMS, RECIPES: RECIPES, KITCHEN: KITCHEN, STATIONS: STATIONS, SPAWN: SPAWN, FRIDGE: FRIDGE,
   CHOP: CHOP, FRY: FRY, SOUPS: SOUPS, BOWL: BOWL,
-  origins: origins, station: station, clampLocal: clampLocal, phase: phase, nameOf: nameOf, emptyPlate: emptyPlate, dishOf: dishOf, soupFor: soupFor,
+  origins: origins, station: station, clampLocal: clampLocal, phase: phase, nameOf: nameOf, emptyPlate: emptyPlate, dishOf: dishOf, canPlate: canPlate, soupFor: soupFor,
   actionsFor: actionsFor, nearFloor: nearFloor, floorActs: floorActs, pickStation: pickStation, newStations: newStations, tip: tip, rank: rank
   };
   return api;
@@ -1551,30 +1623,41 @@ body.ck-on #cfg { top: max(env(safe-area-inset-top), .3rem) !important; }
 body.ck-on #fsBtn { top: calc(max(env(safe-area-inset-top), .3rem) + 46px) !important; }
 body.ck-on #conn { display: none; }
 
-/* pedidos: bilhetes grandes, um passo por linha (ingrediente + preparo, com icone) */
-#ck-orders { position: absolute; top: max(env(safe-area-inset-top), .3rem); left: calc(max(env(safe-area-inset-left), .4rem) + 48px); right: 7.6em; display: flex; gap: .45em; align-items: flex-start; }
-.ck-order { flex: 0 1 11em; min-width: 0; display: flex; flex-direction: column; align-items: stretch; border: 6px solid transparent; border-bottom-width: 8px; border-image: var(--i-card) 24 24 32 24 fill/7px 7px 9px stretch; padding: .1em .4em .35em; color: #3a1a08; animation: ck-in .35s cubic-bezier(.2,.85,.25,1) both; }
-.ck-left { display: block; width: 100%; height: .5em; background: #e6d6b8; border-radius: 1em; overflow: hidden; }
-.ck-left b { display: block; height: 100%; background: #46c05a; border-radius: 1em; }
-.ck-order[data-u="y"] .ck-left b { background: #ffb81f; }
-.ck-order[data-u="r"] .ck-left b { background: #ef4b3c; }
-.ck-order[data-u="r"] { animation: ck-shake .5s infinite; }
-.ck-order header { display: flex; align-items: center; justify-content: space-between; gap: .35em; margin-top: .2em; }
-.ck-order header strong { font-weight: 400; font-size: 1em; line-height: 1.1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ck-pts { flex: none; font-size: .78em; color: #fff; background: #2fa845; border: .12em solid #fff; border-radius: 1em; padding: 0 .5em; white-space: nowrap; }
-.ck-steps { list-style: none; margin: .3em 0 0; padding: 0; display: flex; flex-direction: column; gap: .22em; }
-.ck-steps li { display: flex; align-items: center; gap: .3em; min-width: 0; background: #fff8ea; border-radius: .6em; padding: .12em .3em; }
-.ck-n { flex: none; width: 1.3em; height: 1.3em; line-height: 1.3em; text-align: center; font-size: .8em; border-radius: 50%; background: #ffcf4d; box-shadow: 0 0 0 .1em #7a4a12; }
-#ck .ck-ico { flex: none; width: 1.9em; height: 1.9em; object-fit: contain; }
-.ck-txt { display: flex; flex-wrap: wrap; align-items: center; gap: .1em .35em; min-width: 0; line-height: 1.1; }
-.ck-txt b { font-weight: 400; font-size: .95em; white-space: nowrap; }
-.ck-txt em { display: inline-flex; align-items: center; gap: .2em; font-style: normal; font-size: .75em; color: #7a4a12; white-space: nowrap; }
-#ck .ck-prep { width: 1.2em; height: 1.2em; object-fit: contain; }
-.ck-order.ready { filter: drop-shadow(0 0 .35em #3ee45a); animation: ck-hop .45s infinite alternate; }
-.ck-order.gold { filter: drop-shadow(0 0 .35em #ffd43b); }
-@keyframes ck-in { from { transform: translateY(-120%); opacity: 0; } }
-@keyframes ck-shake { 25% { transform: rotate(-2deg); } 75% { transform: rotate(2deg); } }
-@keyframes ck-hop { to { margin-top: .3em; } }
+/* pedidos: botao no quadro da parede + painel de madeira */
+#ck-ver { position: absolute; transform: translate(-50%, -100%); pointer-events: auto; z-index: 2; display: flex; align-items: center; gap: .35em; white-space: nowrap; min-height: 2.5rem; font: inherit; color: #3a1a08; background: #fff3d4; border: .2em solid #7a4a12; border-radius: 1em; padding: .1em .7em; box-shadow: 0 .2em 0 rgba(0,0,0,.35); cursor: pointer; }
+#ck-ver i { font-style: normal; color: #fff; background: #e8472f; border-radius: 50%; width: 1.5em; height: 1.5em; line-height: 1.5em; }
+#ck-ver.fresh { background: #ffe25a; animation: ck-pop .4s infinite alternate; }
+#ck-ver.urgent { background: #c8321f; color: #fff; animation: ck-pop .3s infinite alternate; }
+#ck-ver.urgent i { background: #fff; color: #c8321f; }
+#ck-list { position: fixed; inset: 0; z-index: 9; pointer-events: auto; background: rgba(40,20,5,.55); display: grid; place-items: center; }
+.ck-wood { position: relative; box-sizing: border-box; width: min(95vw, 36em); max-height: 94vh; display: flex; flex-direction: column; background: repeating-linear-gradient(90deg, #9a5d2a 0 3em, #86501f 3em 3.12em); border: .35em solid #5c3310; border-radius: 1.2em; padding: .5em; box-shadow: 0 .5em 1.5em rgba(0,0,0,.5); animation: ck-open .25s both; }
+.ck-wood h2 { margin: 0 1.8em .4em 0; text-align: center; background: linear-gradient(#ffd76a, #e8a52f); border-radius: .6em; font-size: 1.15em; font-weight: 400; padding: .2em; }
+#ck .ck-x { z-index: 1; }
+.ck-wood .ck-x { top: -.4em; right: -.3em; }
+#ck-cards { display: grid; gap: .45em; overflow-y: auto; min-height: 0; touch-action: pan-y; }
+.ck-card { display: flex; align-items: center; gap: .5em; background: #fff3da; border-radius: .9em; padding: .35em .5em; }
+.ck-card.ready { box-shadow: inset 0 0 0 .22em #2fbf4b; }
+.ck-card.gold { background: #ffe89a; }
+#ck .ck-dish { width: 4.2em; height: 4.2em; flex: none; }
+.ck-mid { flex: 1; min-width: 0; }
+.ck-mid h3 { margin: 0; font-weight: 400; font-size: 1.1em; text-transform: uppercase; }
+.ck-ings { margin: .2em 0; display: flex; flex-wrap: wrap; gap: .3em; }
+.ck-ing { display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 3.6em; line-height: 1.05; }
+.ck-sq { width: 2.3em; height: 2.3em; background: #fff; border: .12em solid #b98a52; border-radius: .5em; }
+.ck-mid em { font-style: normal; color: #8a4a00; }
+.ck-tl { display: flex; align-items: center; gap: .3em; white-space: nowrap; }
+.ck-tl span { flex: 1; height: .7em; background: #e0cdaa; border-radius: 1em; overflow: hidden; }
+.ck-tl i { display: block; height: 100%; background: #46c05a; }
+.ck-card[data-u="y"] .ck-tl i { background: #ffb81f; }
+.ck-card[data-u="r"] .ck-tl i { background: #ef6a2c; }
+.ck-tl b { font-weight: 400; min-width: 2.6em; }
+.ck-val { flex: none; text-align: center; font-size: 1.25em; color: #fff; background: #2fa845; border-radius: .6em; padding: .2em .35em; }
+.ck-val small { display: block; font-size: .6em; }
+.ck-wood footer { text-align: center; color: #fff3da; padding-top: .35em; }
+.ck-sign.ck-plates { display: flex; align-items: center; gap: .3em; background: #1d5fa8; border-color: #fff; font-size: .95em; }
+.ck-sign.ck-plates.go { background: #1f8a37; }
+.ck-sign.ck-plates.none { background: #b3261e; }
+#ck .ck-plates img { width: 1.6em; height: 1.6em; }
 
 /* tempo, pontos e zoom */
 #ck-corner { position: absolute; top: max(env(safe-area-inset-top), .3rem); right: max(env(safe-area-inset-right), .4rem); display: flex; flex-direction: column; align-items: flex-end; gap: .25em; }
@@ -1611,7 +1694,9 @@ body.pc #ck-hint:not([hidden]) { display: flex; }
 .ck-name em { font-style: normal; background: rgba(0,0,0,.35); border-radius: 1em; padding: 0 .45em; margin-left: .2em; }
 .ck-name.me b { font-size: 1.1em; }
 .ck-tag { z-index: 1; }
-#ck-orders, #ck-corner, #ck-bottom { z-index: 2; }
+.ck-tag.edge { z-index: 0; }
+.ck-me { z-index: 1; }
+#ck-corner, #ck-bottom { z-index: 2; }
 .ck-held { display: flex; align-items: center; background: #fffaf0; border: .16em solid var(--c); border-radius: 1.3em; padding: .08em .22em; margin-bottom: .1em; box-shadow: 0 .14em 0 rgba(0,0,0,.3); }
 #ck .ck-held img { width: 1.9em; height: 1.9em; }
 #ck .ck-held img ~ img { width: 1.35em; height: 1.35em; }
@@ -1666,7 +1751,6 @@ body.ck-on.lefty #btnAction small { right: auto; left: -.25rem; }
 body.ck-on #stick { opacity: .2; } /* parado, quase some para nao tampar a cozinha */
 
 @media (orientation: portrait) {
-  #ck-orders { left: .4rem; right: .4rem; top: calc(max(env(safe-area-inset-top), .3rem) + 94px); justify-content: center; }
   #ck-corner { flex-direction: row; left: 52px; right: auto; justify-content: flex-start; align-items: center; }
   #ck-bottom { bottom: calc(max(env(safe-area-inset-bottom), .3rem) + 9rem); }
 }
@@ -1675,23 +1759,8 @@ body.ck-on #stick { opacity: .2; } /* parado, quase some para nao tampar a cozin
 #rankList li.ck-res { flex-wrap: wrap; row-gap: 0; }
 #rankList li.ck-res small { flex-basis: 100%; min-width: 0; text-align: left; padding-left: 2.6rem; font-size: .8rem; line-height: 1.1; }
 
-/* tela baixa (celular deitado): cartoes um pouco menores para sobrar altura para a cozinha */
-@media (max-height: 500px) {
-  .ck-order { flex-basis: 10em; }
-  .ck-steps { gap: .14em; margin-top: .2em; }
-  .ck-steps li { padding: .05em .25em; }
-  #ck .ck-ico { width: 1.6em; height: 1.6em; }
-  .ck-txt em { font-size: .68em; }
-}
-/* quadro com dois pedidos: texto sempre quebra dentro do bilhete */
-#ck-orders { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .4em; right: auto; width: 12em; }
-.ck-order { box-sizing: border-box; width: 100%; min-width: 0; }
-.ck-order header { flex-wrap: wrap; }
-.ck-order header strong, .ck-txt b, .ck-txt em { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
-.ck-txt { flex: 1 1 0; }
 #ck-drop { position: fixed; pointer-events: auto; right: calc(env(safe-area-inset-right, 0px) + .9rem); bottom: calc(env(safe-area-inset-bottom, 0px) + 8.6rem * var(--ctl, 1)); min-width: 4.8rem; min-height: 2.8rem; font: inherit; font-size: 1.1em; color: #fff; background: #7a3fb0; border: 3px solid #fff; border-radius: 2em; }
 body.lefty #ck-drop { right: auto; left: 1.2rem; }
-@media (orientation: portrait) { #ck-orders { grid-template-columns: repeat(2, minmax(0, 1fr)); width: auto; right: .4rem; } }
 ` };
 }
 function miniaturas() {
