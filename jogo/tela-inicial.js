@@ -234,89 +234,176 @@ if(capable)addEventListener("pointerdown",e=>{const touch=e.pointerType==="touch
 PRSettings.on(k=>{if(k==="ballCam"&&window.__prBallCamSync)window.__prBallCamSync()});
 })();
 ;
-/* LDA — teclado no computador: teclas personalizáveis + Shift Lock.
+/* LDA — teclado e mouse no computador: teclas personalizáveis + Shift Lock.
    Só existe no computador com mouse (PRPlatform.capable). No celular/tablet este bloco não faz nada.
-   O jogo e os minijogos continuam ouvindo as teclas de sempre (WASD, setas, Espaço, E, F, C):
-   quando você aperta a tecla que escolheu, este bloco entrega a eles a tecla original daquela função. */
+   O jogo e os minijogos continuam ouvindo as teclas de sempre (WASD, setas, Espaço, E, F, C, Q, P, números, Shift):
+   quando você aperta o que escolheu (tecla, botão do mouse ou roda), este bloco entrega a eles a tecla original daquela ação.
+   Minijogo com ações próprias avisa quando começa: const solta = PRKeys.scope("nome"); e chama solta() ao terminar. */
 (()=>{"use strict";
 const plat=window.PRPlatform;
 if(!plat||!plat.capable)return;
 const d=document,$=id=>d.getElementById(id),STORE="lda.keys";
 
-/* id, nome na tela, teclas padrão [principal, alternativa], o que o jogo recebe em cada posição */
-const ACTIONS=[
-  ["up","Andar para frente",["KeyW","ArrowUp"],["KeyW","ArrowUp"]],
-  ["down","Andar para trás",["KeyS","ArrowDown"],["KeyS","ArrowDown"]],
-  ["left","Andar para a esquerda",["KeyA","ArrowLeft"],["KeyA","ArrowLeft"]],
-  ["right","Andar para a direita",["KeyD","ArrowRight"],["KeyD","ArrowRight"]],
-  ["jump","Pular",["Space",""],["Space","Space"]],
-  ["action","Interagir / ação",["KeyE","KeyF"],["KeyE","KeyF"]],
-  ["ballCam","Futebol: travar câmera na bola",["KeyC",""],["KeyC","KeyC"]],
-  ["shiftLock","Shift Lock (liga/desliga)",["ShiftLeft","ShiftRight"],["",""]]
+/* grupos da aba Teclado */
+const GROUPS=[
+  ["geral","Andar, pular e agir","Valem nos minijogos em que você anda. A Caça ao Cervo tem a própria lista lá embaixo (só o Shift Lock vale nela também)."],
+  ["bola","Bola Gigante (futebol)",""],
+  ["esconde","Esconde-Esconde",""],
+  ["cozinha","Cozinha",""],
+  ["caca","Caça ao Cervo","O caçador fica parado no posto: o mouse mira."]
 ];
+/* quais grupos valem em cada minijogo ("" = os que só usam o básico). Teclas só não podem repetir dentro do mesmo conjunto. */
+const SCOPES={"":["geral","bola"],esconde:["geral","esconde"],cozinha:["geral","cozinha"],caca:["caca"]};
+
+/* id, grupo, nome na tela, teclas padrão (uma por botão), o que o jogo recebe em cada botão, explicação */
+const A=(id,group,name,keys,out,desc)=>({id,group,name,keys,out,desc:desc||""});
+const ACTIONS=[
+  A("up","geral","Andar para frente",["KeyW","ArrowUp"],["KeyW","ArrowUp"]),
+  A("down","geral","Andar para trás",["KeyS","ArrowDown"],["KeyS","ArrowDown"]),
+  A("left","geral","Andar para a esquerda",["KeyA","ArrowLeft"],["KeyA","ArrowLeft"]),
+  A("right","geral","Andar para a direita",["KeyD","ArrowRight"],["KeyD","ArrowRight"]),
+  A("jump","geral","Pular",["Space",""],["Space"],"Na Cozinha também pega e usa"),
+  A("action","geral","Interagir / ação",["KeyE","KeyF"],["KeyE","KeyF"],"Chutar, pegar e usar, fazer barulho, atirar (caçador) ou dar golpe"),
+  A("shiftLock","geral","Shift Lock (liga/desliga)",["ShiftLeft","ShiftRight"],[],"Vale em todos os minijogos"),
+  A("ballCam","bola","Travar câmera na bola",["KeyC",""],["KeyC"]),
+  A("run","esconde","Correr (quem é bicho)",["ShiftLeft","ShiftRight"],["ShiftLeft","ShiftRight"],"Segure para correr"),
+  A("shoot","esconde","Atirar (caçador)",["MouseLeft",""],["LdaAtirar"]),
+  A("picker","esconde","Abrir ou fechar a escolha de bicho",["",""],["LdaEscolha"],"Os botões “Trocar de bicho” e “Pronto”"),
+  ...["Cachorro","Gato","Coelho","Porco","Vaca","Pintinho","Raposa","Panda"].map((n,i)=>A("pet"+(i+1),"esconde","Escolher bicho: "+n,["Digit"+(i+1),""],["Digit"+(i+1)])),
+  A("drop","cozinha","Largar / pegar do chão",["KeyQ",""],["KeyQ"]),
+  A("orders","cozinha","Ver pedidos",["KeyP",""],["KeyP"]),
+  A("view","cozinha","Trocar visão",["",""],["LdaVisao"],"Minha cozinha / todas as cozinhas"),
+  ...["Carne","Ovo","Leite"].map((n,i)=>A("food"+(i+1),"cozinha","Geladeira: pegar "+n,["Digit"+(i+1),"Numpad"+(i+1)],["Digit"+(i+1)])),
+  A("cShoot","caca","Atirar",["MouseLeft","KeyE","KeyF"],["KeyE"]),
+  A("cScope","caca","Abrir ou fechar a luneta",["MouseRight","Space"],["Space"]),
+  A("cIn","caca","Aumentar o zoom",["WheelUp","KeyW","ArrowUp"],["KeyW"]),
+  A("cOut","caca","Diminuir o zoom",["WheelDown","KeyS","ArrowDown"],["KeyS"]),
+  A("cCycle","caca","Passar pelos zooms",["KeyC",""],["KeyC"],"Um zoom por vez, depois volta ao começo"),
+  A("cSkip","caca","Pular o replay do tiro",["Enter",""],["Enter"],"Atirar e luneta também pulam")
+];
+const BY={};ACTIONS.forEach(a=>BY[a.id]=a);
+/* ações que valem enquanto seguradas; as outras são um toque */
+const HOLD=new Set(["up","down","left","right","run"]);
+
 const OUT={KeyW:["w",87],KeyS:["s",83],KeyA:["a",65],KeyD:["d",68],ArrowUp:["ArrowUp",38],ArrowDown:["ArrowDown",40],
-  ArrowLeft:["ArrowLeft",37],ArrowRight:["ArrowRight",39],Space:[" ",32],KeyE:["e",69],KeyF:["f",70],KeyC:["c",67]};
+  ArrowLeft:["ArrowLeft",37],ArrowRight:["ArrowRight",39],Space:[" ",32],KeyE:["e",69],KeyF:["f",70],KeyC:["c",67],
+  KeyQ:["q",81],KeyP:["p",80],Enter:["Enter",13],ShiftLeft:["Shift",16],ShiftRight:["Shift",16],
+  LdaAtirar:["LdaAtirar",0],LdaEscolha:["LdaEscolha",0],LdaVisao:["LdaVisao",0]};
+for(let i=1;i<=8;i++)OUT["Digit"+i]=[String(i),48+i];
+/* teclas que os jogos escutam direto: se saíram da ação, o jogo não pode recebê-las */
+const BASE=["KeyW","KeyS","KeyA","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space","KeyE","KeyF","KeyC"];
+const EXTRA={esconde:["ShiftLeft","ShiftRight","Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8"],
+  cozinha:["KeyQ","KeyP","Digit1","Digit2","Digit3","Numpad1","Numpad2","Numpad3"],caca:["Enter"]};
+
 const NAMES={Space:"Espaço",ArrowUp:"Seta ↑",ArrowDown:"Seta ↓",ArrowLeft:"Seta ←",ArrowRight:"Seta →",ShiftLeft:"Shift esq.",ShiftRight:"Shift dir.",
   Enter:"Enter",NumpadEnter:"Num Enter",Insert:"Insert",Home:"Home",End:"End",PageUp:"Page Up",PageDown:"Page Down",
-  NumpadAdd:"Num +",NumpadSubtract:"Num -",NumpadMultiply:"Num *",NumpadDivide:"Num /",NumpadDecimal:"Num ,"};
+  NumpadAdd:"Num +",NumpadSubtract:"Num -",NumpadMultiply:"Num *",NumpadDivide:"Num /",NumpadDecimal:"Num ,",
+  MouseLeft:"Mouse esquerdo",MouseRight:"Mouse direito",WheelUp:"Roda ↑",WheelDown:"Roda ↓"};
 // teclas do navegador/sistema: se virassem tecla do jogo, poderiam fechar a aba ou abrir menus
 const reserved=c=>!c||/^(Escape|Tab|CapsLock|NumLock|ScrollLock|Pause|PrintScreen|ContextMenu|Fn|FnLock)$|^(Control|Meta|Alt|OS)|^F\d+$/.test(c);
 
-/* ---------- teclas salvas neste navegador ---------- */
-const defaults=()=>{const b={};ACTIONS.forEach(a=>b[a[0]]=a[2].slice());return b};
-let binds=defaults(),names={};
-(()=>{try{
-  const s=JSON.parse(localStorage.getItem(STORE));if(!s)return;
-  const b={},used=new Set();
-  for(const a of ACTIONS){
-    const k=s.b[a[0]];
-    if(!Array.isArray(k)||k.length!==2||!(k[0]||k[1]))return; // arquivo estragado: fica no padrão
-    for(const c of k){if(c===""){continue}if(typeof c!=="string"||reserved(c)||used.has(c))return;used.add(c)}
-    b[a[0]]=k.slice();
-  }
-  binds=b;names=s.n&&typeof s.n==="object"?s.n:{};
-}catch(e){}})();
-const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({b:binds,n:names}))}catch(e){}};
-
-const label=c=>!c?"—":NAMES[c]||(Object.prototype.hasOwnProperty.call(names,c)&&String(names[c]))||c.replace(/^(Key|Digit)/,"").replace(/^Numpad/,"Num ");
-const title=id=>ACTIONS.find(a=>a[0]===id)[1];
-function find(code){
-  for(const a of ACTIONS){const slot=binds[a[0]].indexOf(code);if(code&&slot>=0)return{id:a[0],slot,out:a[3][slot]}}
-  return null;
+/* ---------- conflitos ---------- */
+const activeIn=(a,s)=>a.id==="shiftLock"||SCOPES[s].includes(a.group);
+/* duas ações brigam pela mesma tecla se valem no mesmo minijogo. Exceção: Shift corre e prende o mouse, como sempre foi. */
+function conflicts(x,y,code){
+  if(x===y)return!1;
+  if(/^Shift/.test(code)&&((x==="run"&&y==="shiftLock")||(x==="shiftLock"&&y==="run")))return!1;
+  return Object.keys(SCOPES).some(s=>activeIn(BY[x],s)&&activeIn(BY[y],s));
 }
 
+/* ---------- teclas salvas neste navegador ---------- */
+const defaults=()=>{const b={};ACTIONS.forEach(a=>b[a.id]=a.keys.slice());return b};
+let binds=defaults(),names={};
+const clash=(code,id)=>ACTIONS.some(a=>binds[a.id].includes(code)&&conflicts(a.id,id,code));
+(()=>{try{
+  const s=JSON.parse(localStorage.getItem(STORE));if(!s||!s.b)return;
+  ACTIONS.forEach(a=>binds[a.id]=a.keys.map(()=>""));
+  const put=(id,list)=>list.slice(0,binds[id].length).forEach((c,i)=>{
+    if(typeof c==="string"&&c&&!reserved(c)&&!binds[id].includes(c)&&!clash(c,id))binds[id][i]=c;
+  });
+  ACTIONS.forEach(a=>{if(Array.isArray(s.b[a.id]))put(a.id,s.b[a.id])});
+  // teclas salvas antes de existirem as ações da caçada: ela continua usando o que você já tinha escolhido
+  const old=id=>Array.isArray(s.b[id])?s.b[id]:BY[id].keys;
+  const inherit={cShoot:()=>["MouseLeft",...old("action")],cScope:()=>["MouseRight",old("jump")[0]],
+    cIn:()=>["WheelUp",...old("up")],cOut:()=>["WheelDown",...old("down")],cCycle:()=>old("ballCam")};
+  ACTIONS.forEach(a=>{if(!Array.isArray(s.b[a.id]))put(a.id,inherit[a.id]?inherit[a.id]():a.keys)});
+  names=s.n&&typeof s.n==="object"?s.n:{};
+}catch(e){binds=defaults()}})();
+const save=()=>{try{localStorage.setItem(STORE,JSON.stringify({b:binds,n:names}))}catch(e){}};
+
+const label=c=>!c?"Sem tecla":NAMES[c]||(Object.prototype.hasOwnProperty.call(names,c)&&String(names[c]))||c.replace(/^(Key|Digit)/,"").replace(/^Numpad/,"Num ");
+const title=id=>BY[id].name;
+
 /* ---------- tradução das teclas ---------- */
-const held=new Map(); // tecla apertada de verdade -> tecla que o jogo recebeu
-const isHeld=out=>[...held.values()].includes(out);
+let scope="",owner=null; // minijogo que está valendo
+function find(code){
+  const hits=[];
+  if(code)for(const a of ACTIONS){
+    const slot=binds[a.id].indexOf(code);
+    if(slot>=0&&activeIn(a,scope))hits.push({id:a.id,out:a.out[Math.min(slot,a.out.length-1)]});
+  }
+  return hits;
+}
+const gameKey=c=>BASE.includes(c)||(EXTRA[scope]||[]).includes(c);
+const held=new Map(); // o que está apertado de verdade -> teclas que o jogo recebeu
+const isHeld=out=>[...held.values()].some(list=>list.includes(out));
 function send(type,out,repeat){
   const ev=new KeyboardEvent(type,{code:out,key:OUT[out][0],keyCode:OUT[out][1],which:OUT[out][1],repeat:!!repeat,bubbles:!0,cancelable:!0});
   ev.ldaKey=!0;
   d.body.dispatchEvent(ev);
 }
-function releaseAll(){const outs=new Set(held.values());held.clear();outs.forEach(o=>send("keyup",o))}
 const stop=e=>{e.preventDefault();e.stopImmediatePropagation()};
 const typing=t=>!!t&&(t.isContentEditable||/^(TEXTAREA|SELECT)$/.test(t.tagName)||(t.tagName==="INPUT"&&!/^(range|checkbox|radio|button)$/.test(t.type)));
 const inPanel=t=>!!(t&&t.closest&&t.closest("#set"));
-let swallow=""; // tecla usada para escolher: o "soltar" dela não pode clicar em nenhum botão
+let swallow="",swallowClick=!1; // o "soltar" do que foi usado para escolher não pode clicar em nenhum botão
+
+/* aperta: liga/desliga o Shift Lock se for o caso e devolve as teclas que o jogo deve receber */
+function outsOf(hits,repeat){
+  const outs=[];
+  hits.forEach(h=>{if(h.id==="shiftLock"){if(!repeat)toggleLock()}else outs.push(h.out)});
+  return outs;
+}
+function down(input,hits){ // botões do mouse e roda
+  const outs=outsOf(hits,!1);
+  if(!outs.length)return;
+  held.set(input,outs);
+  outs.forEach(o=>send("keydown",o));
+}
+function up(input){
+  const outs=held.get(input);
+  if(!outs)return;
+  held.delete(input);
+  outs.forEach(o=>{if(!isHeld(o))send("keyup",o)});
+}
+const wheelTimers={};
+let aim=null; // clique esquerdo com o mouse solto, esperando para saber se foi clique ou arrasto
+function releaseAll(){
+  Object.keys(wheelTimers).forEach(k=>clearTimeout(wheelTimers[k]));
+  aim=null;
+  const outs=new Set([].concat(...held.values()));held.clear();outs.forEach(o=>send("keyup",o));
+}
 
 addEventListener("keydown",e=>{
   if(e.ldaKey)return;
-  if(waiting()){stop(e);if(!e.repeat){swallow=e.code;choose(e)}return}
+  swallowClick=!1;
+  if(waiting()){stop(e);if(!e.repeat){swallow=e.code;choose(e.code,e)}return}
   if(typing(e.target)||inPanel(e.target)||e.ctrlKey||e.metaKey||e.altKey)return;
-  const hit=find(e.code),gameKey=Object.prototype.hasOwnProperty.call(OUT,e.code);
-  if(hit&&hit.id==="shiftLock"){if(gameKey)stop(e);if(!e.repeat)toggleLock();return}
-  if(!hit){if(gameKey)stop(e);return} // tecla padrão que saiu da função: o jogo não recebe mais
-  held.set(e.code,hit.out);
-  if(hit.out!==e.code){stop(e);send("keydown",hit.out,e.repeat)}
+  const hits=find(e.code),mine=gameKey(e.code);
+  if(!hits.length){if(mine)stop(e);return} // tecla que saiu da ação: o jogo não recebe mais
+  const outs=outsOf(hits,e.repeat),same=outs.includes(e.code);
+  if(outs.length)held.set(e.code,outs);
+  if(!same&&(outs.length||mine))stop(e);
+  outs.forEach(o=>{if(o!==e.code)send("keydown",o,e.repeat)});
 },!0);
 addEventListener("keyup",e=>{
   if(e.ldaKey)return;
   if(swallow&&swallow===e.code){swallow="";return stop(e)}
-  const out=held.get(e.code);
-  if(out===void 0)return;
+  const outs=held.get(e.code);
+  if(!outs)return;
   held.delete(e.code);
-  if(isHeld(out))return e.stopImmediatePropagation(); // outra tecla da mesma função continua apertada
-  if(out!==e.code){stop(e);send("keyup",out)}
+  let same=!1;
+  outs.forEach(o=>{if(isHeld(o))return;if(o===e.code)same=!0;else send("keyup",o)});
+  if(!same)stop(e);
 },!0);
 addEventListener("blur",releaseAll); // trocou de janela: solta tudo, para o personagem não andar sozinho
 
@@ -326,7 +413,7 @@ let want=!1,byGame=!1;
 const playing=()=>controls.classList.contains("on");
 const locked=()=>d.pointerLockElement===canvas;
 function toast(m){const t=$("toast");if(!t)return;t.dataset.ic="";t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2600)}
-const lockKey=()=>label(binds.shiftLock[0]||binds.shiftLock[1]);
+const firstKey=id=>binds[id]&&binds[id].find(Boolean)||"";
 function failed(){if(want&&!locked()&&playing())toast("Clique na tela para ligar o Shift Lock")}
 function lock(){
   if(!canvas.requestPointerLock){want=!1;return toast("Este navegador não tem suporte ao Shift Lock")}
@@ -339,7 +426,8 @@ function toggleLock(){
   want=!0;lock();
 }
 d.addEventListener("pointerlockchange",()=>{
-  if(locked()){window.PRLook&&window.PRLook(0,0);toast("Shift Lock ligado · "+lockKey()+" desliga")}
+  const k=firstKey("shiftLock");
+  if(locked()){window.PRLook&&window.PRLook(0,0);toast("Shift Lock ligado · "+(k?label(k):"Esc")+" desliga")}
   else{if(!byGame)want=!1;byGame=!1} // Esc ou troca de janela desliga; fim de rodada só pausa
 });
 d.addEventListener("pointerlockerror",failed);
@@ -357,42 +445,107 @@ const ends=["s-home","s-lobby","s-final"].map($).filter(Boolean);
 const endObs=new MutationObserver(()=>{if(ends.some(s=>s.classList.contains("on"))){want=!1;unlock()}});
 ends.forEach(s=>endObs.observe(s,{attributes:!0,attributeFilter:["class"]}));
 
+/* ---------- botões do mouse e roda ---------- */
+const MOUSE={0:"MouseLeft",2:"MouseRight"};
+// só conta durante a partida e em cima do jogo (botões, menus e listas continuam normais)
+const onGame=e=>plat.pc&&playing()&&panel.hidden&&(locked()||e.target===canvas||(!!e.target&&e.target.id==="lookZone"));
+// enquanto espera a nova tecla, fechar o painel, trocar de aba e restaurar continuam funcionando
+const passes=t=>!!(t&&t.closest&&t.closest("#setClose,#setTabs,[data-keys-reset]"));
+addEventListener("mousedown",e=>{
+  swallowClick=!1;
+  const code=MOUSE[e.button];
+  if(waiting()&&plat.pc){
+    if(passes(e.target)){pick=null;return paint("")}
+    stop(e);
+    if(!code)return paint("Esse botão do mouse não é usado no jogo. Escolha outro.");
+    swallowClick=e.button===0;
+    return choose(code);
+  }
+  if(!code||!onGame(e))return;
+  const hits=find(code);
+  if(!hits.length)return;
+  if(code==="MouseRight")e.preventDefault();
+  // com o mouse solto, arrastar com o botão esquerdo gira a câmera: ação de toque só vale no clique sem arrastar
+  if(code==="MouseLeft"&&!locked()&&!hits.some(h=>HOLD.has(h.id))){aim={x:e.clientX,y:e.clientY,t:performance.now()};return}
+  down(code,hits);
+},!0);
+addEventListener("mouseup",e=>{
+  const code=MOUSE[e.button];
+  if(!code)return;
+  if(code==="MouseLeft"&&aim){
+    const a=aim;aim=null;
+    if(!locked()&&onGame(e)&&performance.now()-a.t<350&&Math.hypot(e.clientX-a.x,e.clientY-a.y)<7){down(code,find(code));up(code)}
+    return;
+  }
+  up(code);
+},!0);
+addEventListener("click",e=>{if(swallowClick){swallowClick=!1;stop(e)}},!0);
+let lastWheel=0,pickedByWheel=0;
+addEventListener("wheel",e=>{
+  if(e.ctrlKey)return; // zoom da página
+  const dy=e.deltaY||(e.shiftKey?e.deltaX:0); // com Shift o navegador vira a roda de lado
+  if(!dy)return;
+  const code=dy<0?"WheelUp":"WheelDown",now=Date.now(),quiet=now-lastWheel>200;
+  lastWheel=now;
+  // quiet: não pega o "embalo" de quem estava só rolando a lista
+  if(waiting()&&plat.pc&&quiet){stop(e);pickedByWheel=now;return choose(code)}
+  if(now-pickedByWheel<300){pickedByWheel=now;return e.preventDefault()}
+  if(!onGame(e))return;
+  const hits=find(code);
+  if(!hits.length)return;
+  e.preventDefault();
+  if(!hits.some(h=>HOLD.has(h.id))){down(code,hits);return up(code)}
+  if(!held.has(code))down(code,hits); // andar ou correr pela roda: segura um instante a cada giro
+  clearTimeout(wheelTimers[code]);
+  wheelTimers[code]=setTimeout(()=>up(code),220);
+},{capture:!0,passive:!1});
+
 /* ---------- aba "Teclado" nas Configurações ---------- */
-let view=null,pick=null,armed=0; // view = lista na tela · pick = posição esperando a tecla nova
+let view=null,pick=null,armed=0; // view = lista na tela · pick = botão esperando a tecla nova
 const waiting=()=>!!(pick&&view&&view.isConnected&&!panel.hidden&&panel.classList.contains("on"));
 function paint(msg){
   view.querySelectorAll("[data-key]").forEach(b=>{
     const [id,slot]=b.dataset.key.split(":"),on=!!pick&&pick.id===id&&pick.slot===+slot;
-    b.textContent=on?"Aperte uma tecla…":label(binds[id][slot]);
+    b.textContent=on?"Aperte ou clique…":label(binds[id][slot]);
     b.classList.toggle("green",on);
+    b.classList.toggle("empty",!on&&!binds[id][slot]);
   });
   if(msg!==void 0){const m=view.querySelector(".keys-msg");m.textContent=msg;m.hidden=!msg}
 }
 function changed(msg){releaseAll();save();pick=null;paint(msg)}
-function choose(e){
-  const code=e.code,{id,slot}=pick,mine=binds[id],old=mine[slot];
+function choose(code,ev){
+  const {id,slot}=pick,mine=binds[id],old=mine[slot],name="“"+title(id)+"”";
   if(code==="Escape"){pick=null;return paint("Cancelado.")}
   if(code==="Backspace"||code==="Delete"){
-    if(!mine[1-slot]){pick=null;return paint("“"+title(id)+"” precisa de pelo menos uma tecla.")}
-    mine[slot]="";return changed("Tecla removida de “"+title(id)+"”.");
+    mine[slot]="";
+    return changed(mine.some(Boolean)?"Tecla removida de "+name+".":name+" ficou sem tecla.");
   }
   if(reserved(code))return paint("Essa tecla é do navegador ou do sistema. Escolha outra.");
-  if(e.key&&e.key.length===1&&e.key!==" "&&!/^(Digit|Numpad)/.test(code))names[code]=e.key.toUpperCase();
-  const other=find(code),key="“"+label(code)+"”";
-  if(!other){mine[slot]=code;return changed("Pronto: "+key+" agora é “"+title(id)+"”.")}
-  if(other.id===id){mine[other.slot]=old;mine[slot]=code;return changed("Pronto: troquei as duas teclas de “"+title(id)+"”.")}
-  const theirs=binds[other.id],name="“"+title(other.id)+"”";
-  if(!old&&!theirs[1-other.slot]){pick=null;return paint("Não troquei: "+key+" é a única tecla de "+name+". Mude a tecla dessa função primeiro.")}
-  theirs[other.slot]=old;mine[slot]=code;
-  changed("Atenção: "+key+" já era de "+name+". "+(old?"Troquei: "+name+" agora usa “"+label(old)+"”.":"Agora é só de “"+title(id)+"” e saiu de "+name+"."));
+  if(ev&&ev.key&&ev.key.length===1&&ev.key!==" "&&!/^(Digit|Numpad)/.test(code))names[code]=ev.key.toUpperCase();
+  const key="“"+label(code)+"”",here=mine.indexOf(code);
+  if(here===slot){pick=null;return paint("")}
+  if(here>=0){mine[here]=old;mine[slot]=code;return changed("Pronto: troquei as teclas de "+name+".")}
+  mine[slot]=code;
+  const notes=[];
+  ACTIONS.forEach(a=>{
+    const theirs=binds[a.id],s=theirs.indexOf(code);
+    if(s<0||!conflicts(a.id,id,code))return;
+    theirs[s]="";
+    if(old&&!theirs.includes(old)&&!clash(old,a.id)){theirs[s]=old;notes.push("“"+a.name+"” agora usa “"+label(old)+"”")}
+    else notes.push("saiu de “"+a.name+"”"+(theirs.some(Boolean)?"":", que ficou sem tecla"));
+  });
+  changed(notes.length?"Atenção: "+key+" agora é de "+name+". "+notes.join("; ").replace(/^./,c=>c.toUpperCase())+".":"Pronto: "+key+" agora é "+name+".");
+}
+function row(a){
+  return '<div class="set-row"><div class="set-l">'+a.name+(a.desc?"<small>"+a.desc+"</small>":"")+'</div><div class="set-c">'+
+    a.keys.map((k,s)=>'<button type="button" class="btn sm" data-key="'+a.id+":"+s+'" aria-label="'+a.name+", tecla "+(s+1)+'"></button>').join("")+"</div></div>";
 }
 function draw(pane){
   pick=null;armed=0;
   view=d.createElement("div");view.className="keys";
-  view.innerHTML='<p class="set-note">Clique numa tecla e aperte a nova. Esc cancela · Backspace remove a tecla.</p><p class="keys-msg" role="status" hidden></p>'+
-    ACTIONS.map(([id,name])=>'<div class="set-row"><div class="set-l">'+name+'</div><div class="set-c">'+
-      [0,1].map(s=>'<button type="button" class="btn sm" data-key="'+id+":"+s+'" aria-label="'+name+(s?", tecla alternativa":", tecla principal")+'"></button>').join("")+"</div></div>").join("")+
-    '<div class="set-row"><div class="set-l">Teclas padrão<small>WASD e setas, Espaço, E e F, C, Shift</small></div><div class="set-c"><button type="button" class="btn sm red" data-keys-reset>Restaurar</button></div></div>'+
+  view.innerHTML='<p class="set-note">Clique num botão da lista e depois aperte uma tecla, clique com o botão esquerdo ou direito do mouse, ou gire a roda. Delete ou Backspace deixa sem tecla. Esc cancela.</p><p class="keys-msg" role="status" hidden></p>'+
+    GROUPS.map(([g,head,note])=>'<h4 class="keys-h">'+head+"</h4>"+(note?'<p class="set-note">'+note+"</p>":"")+ACTIONS.filter(a=>a.group===g).map(row).join("")).join("")+
+    '<div class="set-row"><div class="set-l">Teclas padrão<small>Volta todas as teclas desta aba ao original</small></div><div class="set-c"><button type="button" class="btn sm red" data-keys-reset>Restaurar</button></div></div>'+
     '<p class="set-note">Shift Lock: durante a partida, aperte a tecla e a câmera segue o mouse, sem segurar botão. Aperte de novo para soltar o mouse.</p>';
   view.addEventListener("click",e=>{
     const b=e.target.closest("button");if(!b)return;
@@ -412,12 +565,31 @@ const css=d.createElement("style");
 const icon="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="3" fill="#4dabf7" stroke="#22456e" stroke-width="1.6"/><path d="M5 9h2M9 9h2M13 9h2M17 9h2M5 12.2h2M9 12.2h2M13 12.2h2M17 12.2h2M7.5 15.6h9" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>');
 css.textContent='.ic-keyboard{background-image:url("'+icon+'")}'+
   "#set{grid-template-rows:minmax(0,1fr)}"+ // a lista é comprida: o painel continua centralizado e rola por dentro
-  ".keys .set-c .btn.sm{min-width:7.2rem}.keys .set-c .btn.sm[data-keys-reset]{min-width:0}"+
+  ".keys .set-c{flex-wrap:wrap;justify-content:flex-end}.keys .set-c .btn.sm{min-width:7.2rem}.keys .set-c .btn.sm[data-keys-reset]{min-width:0}"+
+  ".keys .set-c .btn.sm.empty{opacity:.6}.keys-h{margin:1rem 0 .2rem;font-size:1rem}"+
   ".keys-msg{position:sticky;top:0;z-index:2;margin:.3rem 0;padding:.45rem .6rem;border-radius:.6rem;background:#ffe8b8;color:#7a3f00;font-size:.82rem;font-weight:700}.keys-msg[hidden]{display:none}";
 d.head.appendChild(css);
 window.PRSettingsPanel.addTab("keys","keyboard","Teclado",draw,"camera");
-// textos antigos das Configurações passam a mostrar as teclas escolhidas
-window.PRKeys={text:s=>s.indexOf("Teclado:")===0?"Teclado: veja e troque as teclas na aba Teclado.":s.replace("tecla C ","tecla "+label(binds.ballCam[0]||binds.ballCam[1])+" ")};
+function labels(id){ // nomes curtos para as dicas: os dois Shift juntos viram só "Shift"
+  let list=(binds[id]||[]).filter(Boolean);
+  if(list.includes("ShiftLeft")&&list.includes("ShiftRight"))list=list.filter(c=>c!=="ShiftRight").map(c=>c==="ShiftLeft"?"Shift":c);
+  return list.map(c=>c==="Shift"?c:label(c));
+}
+window.PRKeys={
+  // textos antigos das Configurações passam a mostrar as teclas escolhidas
+  text(s){
+    if(s.indexOf("Teclado:")===0)return"Teclado: veja e troque as teclas na aba Teclado.";
+    const c=firstKey("ballCam");
+    return c?s.replace("tecla C ",(/^(Mouse|Wheel)/.test(c)?"":"tecla ")+label(c)+" "):s.replace("tecla C ou o","o");
+  },
+  // para as dicas na tela dos minijogos: as teclas escolhidas ("" se a ação está sem tecla)
+  name:id=>labels(id)[0]||"",
+  names:id=>labels(id).slice(0,2).join(" ou "),
+  scope(s){
+    const token={};releaseAll();scope=SCOPES[s]?s:"";owner=token;
+    return()=>{if(owner===token){releaseAll();scope="";owner=null}};
+  }
+};
 })();
 ;
 /* LDA — tela cheia + horizontal: automático ao entrar, com o botão ⛶ de reserva.
