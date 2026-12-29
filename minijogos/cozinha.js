@@ -437,6 +437,9 @@ function navegador(motor) {
 
   async function build(ctx, E) {
     var P = ctx.P, net = ctx.net, me = ctx.me, bp = ctx.blueprint;
+    var solta = window.PRKeys && window.PRKeys.scope("cozinha"); // teclas próprias da cozinha (Configurações > Teclado)
+    var tecla = function (id, padrao) { return window.PRKeys ? window.PRKeys.name(id) : padrao; }; // para as dicas na tela
+    var kbd = function (k) { return k ? "<kbd>" + esc(k) + "</kbd>" : ""; };
     var S = { k: {}, p: {}, tk: {}, ev: null, endAt: 0 };
     var ui = { kits: {}, hud: true, fx: null, event: null, all: false };
     var off = [];
@@ -865,7 +868,7 @@ function navegador(motor) {
       panel.innerHTML = '<div class="panel ck-fridge"><h2>Geladeira</h2><button type="button" class="ck-x" aria-label="Fechar">✕</button><div class="ck-shelves">' +
         R.FRIDGE.map(function (k, i) {
           return '<button type="button" class="ck-food' + (need[k] ? " need" : "") + '" data-i="' + k + '" style="animation-delay:' + i * 70 + 'ms">' + pic(k) +
-            "<b>" + esc(k === "carne" ? "Carne" : R.ITEMS[k]) + "</b>" + (need[k] ? "<em>Pedido!</em>" : "") + "<kbd>" + (i + 1) + "</kbd></button>";
+            "<b>" + esc(k === "carne" ? "Carne" : R.ITEMS[k]) + "</b>" + (need[k] ? "<em>Pedido!</em>" : "") + kbd(tecla("food" + (i + 1), String(i + 1))) + "</button>";
         }).join("") + "</div></div>";
       panel.hidden = false;
       var f = kitchens[myIndex].st.fridge.fridge;
@@ -882,6 +885,7 @@ function navegador(motor) {
     });
     function onKey(e) {
       if (e.repeat || /INPUT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) return;
+      if (e.code === "LdaVisao") { if (zoomBtn) toggleView(); return; } // tecla escolhida para "Trocar visão"
       if (!list.hidden) { if (e.key === "Escape" || e.code === "KeyP") list.hidden = true; return; }
       if (e.code === "KeyP" && panel.hidden) return openList();
       if (!panel.hidden) {
@@ -1073,7 +1077,8 @@ function navegador(motor) {
       if (!panel.hidden && t.sid !== "fridge") closePanel();
       var working = !!(kit && kit.work && kit.work.s === t.sid);
       var store = s && s.type === "fridge" && a && a.a.indexOf("get:") === 0;
-      var sig = JSON.stringify([t.sid, a && a.a, a && a.k, working]);
+      var key = tecla("action", "E") || tecla("jump", "Espaço");
+      var sig = JSON.stringify([t.sid, a && a.a, a && a.k, working, key]);
       if (sig === cur.sig) return;
       cur.sig = sig;
       highlight(s ? kitchens[myIndex].st[t.sid] : null);
@@ -1085,7 +1090,7 @@ function navegador(motor) {
         btn.innerHTML = (icon || "<span>✋</span>") + (text ? "<small>" + esc(text) + "</small>" : "");
         btn.classList.toggle("ck-ready", !!a);
       }
-      hint.innerHTML = a ? '<button type="button"><kbd>E</kbd>' + esc(text) + "</button>" : working ? "<span>" + esc(text) + "</span>" : "";
+      hint.innerHTML = a ? '<button type="button">' + kbd(key) + esc(text) + "</button>" : working ? "<span>" + esc(text) + "</span>" : "";
       hint.hidden = !hint.innerHTML;
     }
 
@@ -1214,7 +1219,8 @@ function navegador(motor) {
     }
     var zoomText = function () { if (zoomBtn) zoomBtn.textContent = view.mine ? "Ver todas" : "Minha cozinha"; };
     zoomText();
-    if (zoomBtn) zoomBtn.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); view.mine = !view.mine; if (view.mine) view.follow.set(origin.x, 0, origin.z); zoomText(); });
+    function toggleView() { view.mine = !view.mine; if (view.mine) view.follow.set(origin.x, 0, origin.z); zoomText(); }
+    if (zoomBtn) zoomBtn.addEventListener("pointerdown", function (e) { e.preventDefault(); e.stopPropagation(); toggleView(); });
     // arrastar na tela (fora dos botoes) gira a visao da cozinha: para os lados gira, para cima/baixo inclina
     var look = null;
     var lookDown = function (e) { if (view.mine && e.target && e.target.tagName === "CANVAS") look = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
@@ -1279,6 +1285,7 @@ function navegador(motor) {
       dispose: function () {
         off.forEach(function (f) { f(); });
         window.removeEventListener("keydown", onKey);
+        if (solta) solta();
         window.removeEventListener("pointerdown", lookDown); window.removeEventListener("pointermove", lookMove);
         window.removeEventListener("pointerup", lookUp); window.removeEventListener("pointercancel", lookUp);
         clearTimeout(bannerTimer);
