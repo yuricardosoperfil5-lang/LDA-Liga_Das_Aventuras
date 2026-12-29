@@ -1088,8 +1088,8 @@ function navegador(motor) {
       bala.lerpVectors(r.de, r.ate, u);
       aux.subVectors(r.ate, r.de).normalize();
       aux2.copy(bala).add(aux);
-      R.bala.lookAt(aux2);
-      R.bala.children[0].rotation.z += dt * 9;
+      R.bala.lookAt(aux2);   // ponta (+Z) na direção do voo
+      R.bala.rotateZ(t * 9); // depois de alinhar: gira só no próprio eixo (parafuso)
       R.aneis.forEach(function (a, i) {
         var k = (t * 1.7 + i / 4) % 1;
         a.visible = R.bala.visible && t > 0.12 && t < T2;
