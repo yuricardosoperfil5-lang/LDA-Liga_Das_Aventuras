@@ -523,17 +523,19 @@ function servidor(lda) {
           return !!over && Date.now() - over.at >= OVER_MS;
         },
         ranking() {
-          const winner = over ? over.winner : "animals";
-          const found = hiders.some((id) => dead[id]);
-          const row = (id) => {
-            const isHunter = id === hunter;
-            let rank, points;
-            if (winner === "hunter") { rank = isHunter ? 1 : 2; points = isHunter ? 10 : 2; }
-            else if (isHunter) { rank = found ? 3 : 2; points = 2; }
-            else { rank = dead[id] ? 2 : 1; points = dead[id] ? 4 : 10; }
-            return { id, rank, points, value: isHunter ? 1 : 0, detail: { role: isHunter ? "hunter" : "hider", out: !!dead[id] } };
-          };
-          return roster.map((r) => row(r.id)).sort((a, b) => a.rank - b.rank);
+          // caçador: 10 pontos divididos pelos bichos (10, 5 ou 3 por achado); achando todos, fecha 10
+          const found = hiders.filter((id) => dead[id]).length;
+          const each = hiders.length ? Math.floor(10 / hiders.length) : 0;
+          const hunterPoints = found && found === hiders.length ? 10 : found * each;
+          const rows = roster.map((r) => {
+            const isHunter = r.id === hunter;
+            // bicho: sobreviveu = 10; foi achado = metade do valor por achado, arredondada para cima
+            const points = isHunter ? hunterPoints : dead[r.id] ? Math.ceil(each / 2) : 10;
+            return { id: r.id, points, value: isHunter ? 1 : 0, detail: { role: isHunter ? "hunter" : "hider", out: !!dead[r.id] } };
+          });
+          // a colocação segue os pontos; empate divide a colocação
+          rows.forEach((r) => { r.rank = 1 + rows.filter((o) => o.points > r.points).length; });
+          return rows.sort((a, b) => a.rank - b.rank);
         },
         extra() {
           const winner = over ? over.winner : "animals";
