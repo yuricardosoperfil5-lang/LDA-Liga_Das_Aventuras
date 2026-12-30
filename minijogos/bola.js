@@ -54,11 +54,46 @@ function servidor(lda) {
         roster.forEach((r) => { const p = get(r.id); if (p && p.connected) reset(p); });
         emit("g:kickoff", {});
       };
+      // Dividida: toques de jogadores DIFERENTES quase ao mesmo tempo somam os impulsos e a bola sobe (um não anula o outro).
+      // "Toque" é um chute que acerta, ou o corpo indo para cima da bola (jogador parado só bloqueia, como antes).
+      const JANELA = 200, SUBIDA = 10, SOLTA = 250; // ms entre os toques; velocidade para cima; ms sem contato do corpo enquanto a bola sai
+      const toques = {}; // último toque de cada um: { t, ix, iz (impulso), chute, x, y, z (onde a bola estava), vx, vz (velocidade antes) }
+      let dividida = {}, soltaAte = 0;
+      const outroToque = (id, now) => { let o = null; for (const k in toques) if (k !== id && now - toques[k].t <= JANELA && (!o || toques[k].t < o.t)) o = toques[k]; return o; }; // o mais antigo ainda na janela
+      const somar = (id, now, novo) => { // guarda o toque; se outro tocou há pouco, soma tudo e devolve true
+        const meu = toques[id];
+        if (novo.chute || !meu || !meu.chute || now - meu.t > JANELA) toques[id] = novo; // um encostão logo depois do próprio chute não apaga o chute
+        const base = outroToque(id, now);
+        if (!base) { if (novo.chute) soltaAte = 0; return false; }
+        const ids = Object.keys(toques).filter((k) => now - toques[k].t <= JANELA);
+        const chutou = ids.some((k) => toques[k].chute); // o chute define a velocidade sozinho; só corpo parte da velocidade que a bola tinha
+        let vx = chutou ? 0 : base.vx, vz = chutou ? 0 : base.vz;
+        dividida = {}; ids.forEach((k) => { vx += toques[k].ix; vz += toques[k].iz; dividida[k] = true; });
+        const sp = Math.hypot(vx, vz), lim = sp > 24 ? 24 / sp : 1;
+        b.vx = vx * lim; b.vz = vz * lim; b.vy = SUBIDA; soltaAte = now + SOLTA;
+        return true;
+      };
       const contacts = (now) => {
         for (const r of roster) {
           const p = get(r.id); if (!p || !p.connected) continue;
-          const v = vel(r.id, now), dx = b.x - p.st.x, dz = b.z - p.st.z, d = Math.hypot(dx, dz), min = R + RP;
-          if (d >= min || Math.abs(b.y - (p.st.y + 0.75)) > 1.4) continue;
+          if (now < soltaAte && dividida[r.id]) continue; // a bola está saindo da dividida: o corpo não desfaz a soma
+          const v = vel(r.id, now), min = R + RP, o = outroToque(r.id, now);
+          const encosta = (q) => Math.hypot(q.x - p.st.x, q.z - p.st.z) < min && Math.abs(q.y - (p.st.y + 0.75)) <= 1.4;
+          const ref = o && encosta(o) ? o : b; // vale também onde a bola estava quando o outro tocou
+          if (!encosta(ref)) continue;
+          { // é um toque de verdade (indo para a bola)?
+            const ex = ref.x - p.st.x, ez = ref.z - p.st.z, ed = Math.hypot(ex, ez), ux = ed > 1e-3 ? ex / ed : 1, uz = ed > 1e-3 ? ez / ed : 0;
+            const antes = o || b, vn0 = (antes.vx - v.vx) * ux + (antes.vz - v.vz) * uz, j = vn0 < 0 ? -1.6 * vn0 : 0;
+            if (v.vx * ux + v.vz * uz > 1.5 && j > 3 && somar(r.id, now, { t: now, ix: ux * j / 1.45, iz: uz * j / 1.45, chute: false, x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz })) {
+              lastTouch = r.id;
+              const rec = j * 0.45 / 1.45;
+              if (rec > 1.2 && now - (pushAt[r.id] || 0) > 250) { pushAt[r.id] = now; emitTo(p, "g:push", { vx: r2(-ux * rec), vz: r2(-uz * rec), hit: rec > 4.5 }); }
+              emitV("g:touch", { x: r2(b.x), z: r2(b.z), p: r2(j) });
+              continue;
+            }
+          }
+          if (!encosta(b)) continue;
+          const dx = b.x - p.st.x, dz = b.z - p.st.z, d = Math.hypot(dx, dz);
           const nx = d > 1e-3 ? dx / d : 1, nz = d > 1e-3 ? dz / d : 0;
           b.x = p.st.x + nx * min; b.z = p.st.z + nz * min; lastTouch = r.id;
           const vn = (b.vx - v.vx) * nx + (b.vz - v.vz) * nz; // velocidade relativa na direção do contato
@@ -94,13 +129,16 @@ function servidor(lda) {
         onAction(p, type) { // bater na bola (e empurrar adversários à frente)
           if (type !== "kick" || state !== "play") return;
           const t = Date.now(); if (t - (kickAt[p.id] || 0) < 450) return; kickAt[p.id] = t;
-          const dx = b.x - p.st.x, dz = b.z - p.st.z, d = Math.hypot(dx, dz) || 1, fx = Math.sin(p.st.ry), fz = Math.cos(p.st.ry);
-          const hitBall = t >= frozenUntil && d < R + RP + 0.9 && Math.abs(b.y - (p.st.y + 0.75)) < 1.6;
+          const alcanca = (q) => Math.hypot(q.x - p.st.x, q.z - p.st.z) < R + RP + 0.9 && Math.abs(q.y - (p.st.y + 0.75)) < 1.6;
+          const o = outroToque(p.id, t), ref = o && alcanca(o) ? o : b; // se outro acabou de tocar, mira onde a bola estava
+          const dx = ref.x - p.st.x, dz = ref.z - p.st.z, d = Math.hypot(dx, dz) || 1, fx = Math.sin(p.st.ry), fz = Math.cos(p.st.ry);
+          const hitBall = t >= frozenUntil && alcanca(ref);
           let power = 0;
           if (hitBall) {
             let ax = dx / d * 0.6 + fx * 0.4, az = dz / d * 0.6 + fz * 0.4; const al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
             const v = vel(p.id, t); power = 14 + Math.min(5, Math.hypot(v.vx, v.vz) * 0.6);
-            b.vx = ax * power + v.vx * 0.25; b.vz = az * power + v.vz * 0.25; b.vy = 4.5; lastTouch = p.id;
+            const kx = ax * power + v.vx * 0.25, kz = az * power + v.vz * 0.25; lastTouch = p.id;
+            if (!somar(p.id, t, { t, ix: kx, iz: kz, chute: true, x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz })) { b.vx = kx; b.vz = kz; b.vy = 4.5; }
           }
           for (const r of roster) {
             if (r.id === p.id || team[r.id] === team[p.id]) continue; const q = get(r.id); if (!q || !q.connected) continue;
@@ -188,7 +226,13 @@ async function PRSbuild(ctx) {
   var gnd = md[0].clone(true); gnd.scale.setScalar((2 * HL) / 105);
   gnd.traverse(function (o) { if (/goal|corner/i.test(o.name || '')) o.visible = false; if (o.isMesh) o.receiveShadow = true; });
   g.add(gnd);
-  for (var s = -1; s <= 1; s += 2) { var gl = md[1].clone(true); gl.position.set(0, 0, s * HL); if (s > 0) gl.rotation.y = Math.PI; gl.traverse(function (o) { if (o.isMesh) o.castShadow = true; }); g.add(gl); }
+  var gmats = []; // cada gol (traves, suportes e rede) na cor de quem DEFENDE: Vermelho no fundo -z, Azul no fundo +z
+  var tingir = function (m, cor) { var c = m.clone(); c.color.set(cor); c.emissive.set(cor); c.emissiveIntensity = 0.35; c.emissiveMap = c.map; c.metalness = 0; gmats.push(c); return c; }; // cópia: o modelo em cache não muda
+  for (var s = -1; s <= 1; s += 2) { var gl = md[1].clone(true); gl.position.set(0, 0, s * HL); if (s > 0) gl.rotation.y = Math.PI; var gc = COL[s < 0 ? 0 : 1]; gl.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.material = tingir(o.material, gc); } }); g.add(gl); }
+  for (var cs = -1; cs <= 1; cs += 2) { // chão do gol na mesma cor: aparece de longe, mesmo quando as traves somem no céu
+    var cgeo = new Os(2 * GW, bp.gd + 0.5), cm = new ba({ color: COL[cs < 0 ? 0 : 1], emissive: COL[cs < 0 ? 0 : 1], emissiveIntensity: 0.35, roughness: 0.9 }); PRgeo.push(cgeo); gmats.push(cm);
+    var chao = new It(cgeo, cm); chao.rotation.x = -Math.PI / 2; chao.position.set(0, 0.025, cs * (HL + (bp.gd - 0.5) / 2)); chao.receiveShadow = true; g.add(chao);
+  }
   var wm = new ba({ color: 0xffffff, roughness: 0.7 });
   var board = function (w, x, z, r) { var bgeo = new Os(w, 0.9); PRgeo.push(bgeo); var m = new It(bgeo, wm); m.position.set(x, 0.45, z); m.rotation.y = r; m.receiveShadow = true; g.add(m); };
   board(2 * HL, HW, 0, -Math.PI / 2); board(2 * HL, -HW, 0, Math.PI / 2);                                    // laterais
@@ -289,7 +333,7 @@ async function PRSbuild(ctx) {
       if (motor.jogadorLocal) motor.jogadorLocal.group.position.set(P.x, P.y, P.z);
       if (hitUntil && now > hitUntil) { hitUntil = 0; P.want = ''; } // devolve o controle da animação ao jogo
     },
-    dispose: function () { alive = false; root.remove(g); yr.clear(); PRoff.forEach(function (f) { f(); }); PRoff.length = 0; PRgeo.forEach(function (k) { k.dispose(); }); wm.dispose(); PRPerf.disposeTree(g); if (hudEl.parentNode) hudEl.parentNode.removeChild(hudEl); P.want = '';
+    dispose: function () { alive = false; root.remove(g); yr.clear(); PRoff.forEach(function (f) { f(); }); PRoff.length = 0; PRgeo.forEach(function (k) { k.dispose(); }); wm.dispose(); gmats.forEach(function (m) { m.dispose(); }); PRPerf.disposeTree(g); if (hudEl.parentNode) hudEl.parentNode.removeChild(hudEl); P.want = '';
       Nt.lk = null; window.__prBallCamSync = null; window.removeEventListener('keydown', camKey); if (camBtn) { camBtn.hidden = true; camBtn.removeEventListener('pointerdown', camTap); } if (arrow.parentNode) arrow.parentNode.removeChild(arrow); }
   };
 }
