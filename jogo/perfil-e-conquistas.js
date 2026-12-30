@@ -26,9 +26,21 @@
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
    ===================================================================================== */
-window.PR_VERSION = "1.6.0";
+window.PR_VERSION = "1.7.0";
 
 window.PR_NEWS = [
+  {
+    v: "1.7.0",
+    data: "2026-12-29",
+    titulo: "Novo minijogo: Caça ao Cervo e controles novos",
+    itens: [
+      "Novo minijogo Caça ao Cervo: compita para abater mais cervos, com luneta e câmera lenta da bala.",
+      "Campeonato de Cozinha maior, com painel de pedidos na parede e pratos visíveis.",
+      "Shift Lock no PC: a câmera segue o mouse sem segurar o botão direito.",
+      "Teclas personalizáveis: troque qualquer tecla, deixe sem tecla com Delete ou Backspace e use botão esquerdo, direito e scroll do mouse.",
+      "Todas as ações dos minijogos agora estão nas configurações de teclado, incluindo Correr."
+    ]
+  },
   {
     v: "1.6.0",
     data: "2026-12-26",
