@@ -100,11 +100,12 @@
 
     <div class="hub-modal" id="mMode" hidden role="dialog" aria-modal="true" aria-labelledby="mModeT">
       <div class="panel hub-box">
-        <div class="set-head"><h2 id="mModeT">Modo de jogo</h2><button type="button" class="set-x" data-close aria-label="Fechar"><i class="ic ic-w_cross" aria-hidden="true"></i></button></div>
+        <div class="set-head"><h2 id="mModeT">Modo de jogo</h2>
+          <div class="stepper mg-rounds"><small>Rodadas:</small><button type="button" class="chip" id="rMinus" aria-label="Menos rodadas" hidden><i class="ic ic-arrow_l" aria-hidden="true"></i></button><b id="rounds">4</b><button type="button" class="chip" id="rPlus" aria-label="Mais rodadas" hidden><i class="ic ic-arrow_r" aria-hidden="true"></i></button></div>
+          <span class="mg-count">Partida: <span id="mgCount"></span> Minijogos</span>
+          <button type="button" class="set-x" data-close aria-label="Fechar"><i class="ic ic-w_cross" aria-hidden="true"></i></button></div>
         <div class="hub-body">
-          <div class="lbl"><small>Minijogos</small><small id="mgCount"></small></div>
-          <div class="games" id="mg" role="group" aria-label="Minijogos da partida"></div>
-          <div id="hostBox"><div class="row stepper"><small>Rodadas</small><button type="button" class="chip" id="rMinus" aria-label="Menos rodadas"><i class="ic ic-arrow_l" aria-hidden="true"></i></button><b id="rounds">4</b><button type="button" class="chip" id="rPlus" aria-label="Mais rodadas"><i class="ic ic-arrow_r" aria-hidden="true"></i></button></div></div>
+          <div class="mg-grid" id="mg" role="group" aria-label="Minijogos da partida"></div>
         </div>
       </div>
     </div>
