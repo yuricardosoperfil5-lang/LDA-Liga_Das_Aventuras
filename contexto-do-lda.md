@@ -6,6 +6,8 @@ Servidor Node 18+: `npm start`, variável `CLIENT_DIR=.`. O mesmo código roda e
 - **Virgínia, EUA (Render):** https://liga-das-aventuras.onrender.com
 - **Oregon, EUA (Render, antigo PartyGame):** https://partygame-4b6x.onrender.com
 Todos fazem deploy automático da branch `main` deste repositório. Sala só junta quem entrou pelo mesmo servidor.
+**Link oficial de jogar (para compartilhar):** https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/
+— página de escolha dos três servidores (arquivo `servidores/index.html`, com fundo/logo da tela inicial, sem medição de ping). O botão "Jogar" do README aponta para ela. A raiz do GitHub Pages abre o jogo estático, sem servidor de salas: não compartilhe a raiz, compartilhe o `/servidores/` ou o link direto de São Paulo.
 
 ## 1. Regras para quem edita
 

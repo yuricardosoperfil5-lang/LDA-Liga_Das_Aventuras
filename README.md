@@ -1,20 +1,42 @@
-# LDA — Liga das Aventuras
+<p align="center">
+  <img src="./servidores/fundo-lda.svg" alt="LDA — Liga das Aventuras: castelo nas ilhas flutuantes" width="100%">
+</p>
 
-Um jogo de festa em 3D para jogar com os amigos **direto no navegador** — no celular ou no computador, **sem baixar nem instalar nada**.
+<p align="center">
+  <img src="./servidores/logo-lda.svg" alt="LDA — Liga das Aventuras" width="360">
+</p>
+
+<p align="center">
+  <strong>Um jogo de festa em 3D para jogar com os amigos direto no navegador</strong><br>
+  no celular ou no computador, <strong>sem baixar nem instalar nada</strong> · 2 a 4 jogadores · versão 1.7.0
+</p>
+
+<p align="center">
+  <a href="https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/">
+    <img src="https://img.shields.io/badge/%E2%96%B6%20JOGAR%20AGORA-escolha%20o%20servidor-7c3aed?style=for-the-badge" alt="▶ Jogar agora — escolha o servidor">
+  </a>
+</p>
+
+<p align="center">
+  <strong>Link oficial para jogar e compartilhar:</strong><br>
+  <a href="https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/">https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/</a>
+</p>
 
 Você cria uma sala, manda o código para os amigos, e todo mundo disputa uma sequência de minijogos rápidos: corrida de obstáculos, futebol com bola gigante, esconde-esconde disfarçado de bicho, campeonato de cozinha e caça ao cervo. Quem somar mais pontos no final é o campeão.
 
 ## ▶ Jogar agora — escolha o servidor
 
-O LDA roda em **três servidores diferentes, em três lugares diferentes**. O jogo é o mesmo nos três; o que muda é a distância até você — quanto mais perto o servidor, menor o atraso (ping). **Todos os jogadores da mesma sala precisam entrar pelo mesmo link.**
+Clique no botão **JOGAR AGORA** acima (ou no link oficial): ele abre a página de escolha, onde você toca no servidor que quer e já entra no jogo. É esse o link para mandar para os amigos — ninguém precisa decorar os três endereços.
 
-| Servidor | Onde fica | Link |
+O LDA roda em **três servidores diferentes, em três lugares diferentes**. O jogo é o mesmo nos três; o que muda é a distância até você — quanto mais perto o servidor, menor o atraso (ping). **Todos os jogadores da mesma sala precisam entrar pelo mesmo servidor**, senão o código da sala não junta todo mundo.
+
+| Servidor | Onde fica | Link direto |
 |---|---|---|
-| 🇧🇷 **São Paulo (principal)** | São Paulo, Brasil — menor ping para quem joga do Brasil | **https://lda-liga-das-aventuras.hyzecloud.app** |
+| 🇧🇷 **São Paulo (principal)** ⭐ recomendado | São Paulo, Brasil — menor ping para quem joga do Brasil | **https://lda-liga-das-aventuras.hyzecloud.app** |
 | 🇺🇸 Virgínia | Virgínia, Estados Unidos (costa leste) | https://liga-das-aventuras.onrender.com |
 | 🇺🇸 Oregon | Oregon, Estados Unidos (costa oeste) | https://partygame-4b6x.onrender.com |
 
-**Joga do Brasil? Use o de São Paulo.** É só abrir o link. No celular, vire o aparelho deitado (na horizontal) para jogar melhor.
+**Joga do Brasil? Use o de São Paulo.** No celular, vire o aparelho deitado (na horizontal) para jogar melhor.
 
 > Nos servidores dos Estados Unidos (Render), na primeira abertura do dia o jogo pode levar até um minuto para "acordar". Se demorar, espere um pouquinho e recarregue a página.
 
@@ -105,6 +127,7 @@ Depois abra `http://localhost:3000` no navegador.
 | `server.js` | O servidor que conecta os jogadores |
 | `package.json` | A receita de como ligar o servidor |
 | `RELATORIO_OTIMIZACAO.md` | Relatório técnico da otimização |
+| `servidores/index.html` | Página oficial de escolha de servidor (link de jogar) |
 | `README.md` | Este arquivo |
 
 ---
@@ -119,7 +142,7 @@ Depois abra `http://localhost:3000` no navegador.
 | 26/12/2026 | 1.5.0 | Chega o **Campeonato de Cozinha**, o sexto minijogo. |
 | 27/12/2026 | 1.6.0 | O servidor sai de Oregon para a **Virgínia**, mais perto do Brasil, melhorando o ping; o endereço do jogo passa a ser https://liga-das-aventuras.onrender.com/. |
 | 29/12/2026 | 1.7.0 | Chega a **Caça ao Cervo**; cozinha maior com painel de pedidos na parede; Shift Lock e teclas personalizáveis no PC. Corrida nas Alturas e Caça aos Cristais saem do jogo. |
-| 30/12/2026 | 1.7.0 | Novo servidor em **São Paulo** (https://lda-liga-das-aventuras.hyzecloud.app), o principal para o Brasil. Virgínia e Oregon seguem no ar. |
+| 30/12/2026 | 1.7.0 | Novo servidor em **São Paulo** (https://lda-liga-das-aventuras.hyzecloud.app), o principal para o Brasil, e página oficial de escolha de servidor: https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/. Virgínia e Oregon seguem no ar. |
 
 **Versão atual: 1.7.0** (29/12/2026).
 
