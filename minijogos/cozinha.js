@@ -972,7 +972,6 @@ function navegador(motor) {
       var l = labels[key];
       if (!l) { l = labels[key] = { e: el("div", cls), html: null, t: "" }; world.appendChild(l.e); }
       var p = screenPos(x, y, z);
-      if (cls.indexOf("edge") >= 0) { p.x = Math.max(90, Math.min(window.innerWidth - 90, p.x)); p.y = Math.max(window.innerHeight > window.innerWidth ? 150 : 40, Math.min(window.innerHeight * 0.62, p.y)); }
       var t = "translate3d(" + Math.round(p.x) + "px," + Math.round(p.y) + "px,0)";
       if (l.t !== t) { l.t = t; l.e.style.transform = t; }
       if (l.html !== html) { l.html = html; l.e.innerHTML = html; }
@@ -992,7 +991,7 @@ function navegador(motor) {
         var np = screenPos(o.x, 0, o.z + R.KITCHEN.d / 2 + 0.16);
         if (!mine && br && br.width && np.x > br.left - 60 && np.x < br.right + 60 && np.y > br.top - 10) hide("name" + id);
         else label("name" + id, "ck-name" + (mine ? " me" : ""), o.x, 0, o.z + R.KITCHEN.d / 2 + 0.16, '<b style="--c:' + who.color + '">' + esc(mine ? "Você" : who.nick) + " <em>" + score + "</em></b>");
-        Object.keys(kit.st).concat("delivery", "clean").forEach(function (sid) {
+        Object.keys(kit.st).concat("delivery").forEach(function (sid) {
           var st = k.st[sid], d = kit.st[sid], key = id + sid, html = "", lift = 0.42;
           var working = kit.work && kit.work.s === sid;
           if (d && d.cook) {
@@ -1011,13 +1010,8 @@ function navegador(motor) {
             html = '<div class="ck-sign' + (go ? " go" : "") + '">' + (go ? "⬇ Entregue aqui" : "Entrega") + "</div>";
             lift = go ? 1.55 : 0.8; // com prato na mao a placa sobe para nao tampar o balao do cozinheiro
           }
-          if (sid === "clean" && mine) {
-            var use = kit.clean > 0 && kit.hand && kit.hand.k !== "prato" && R.canPlate([], kit.hand.k);
-            html = '<div class="ck-sign ck-plates' + (use ? " go" : "") + (kit.clean ? "" : " none") + '">' + pic("plate") + (use ? "⬇ Pegue um prato" : kit.clean ? "Pratos limpos ×" + kit.clean : "Sem pratos limpos") + "</div>";
-            lift = 0.75;
-          }
           if (!html) return hide(key);
-          label(key, sid === "clean" ? "ck-tag edge" : "ck-tag", st.x, st.top + lift, st.z, html);
+          label(key, "ck-tag", st.x, st.top + lift, st.z, html);
         });
       });
     }
@@ -1661,10 +1655,6 @@ body.ck-on #conn { display: none; }
 .ck-val { flex: none; text-align: center; font-size: 1.25em; color: #fff; background: #2fa845; border-radius: .6em; padding: .2em .35em; }
 .ck-val small { display: block; font-size: .6em; }
 .ck-wood footer { text-align: center; color: #fff3da; padding-top: .35em; }
-.ck-sign.ck-plates { display: flex; align-items: center; gap: .3em; background: #1d5fa8; border-color: #fff; font-size: .95em; }
-.ck-sign.ck-plates.go { background: #1f8a37; }
-.ck-sign.ck-plates.none { background: #b3261e; }
-#ck .ck-plates img { width: 1.6em; height: 1.6em; }
 
 /* tempo, pontos e zoom */
 #ck-corner { position: absolute; top: max(env(safe-area-inset-top), .3rem); right: max(env(safe-area-inset-right), .4rem); display: flex; flex-direction: column; align-items: flex-end; gap: .25em; }
@@ -1701,7 +1691,6 @@ body.pc #ck-hint:not([hidden]) { display: flex; }
 .ck-name em { font-style: normal; background: rgba(0,0,0,.35); border-radius: 1em; padding: 0 .45em; margin-left: .2em; }
 .ck-name.me b { font-size: 1.1em; }
 .ck-tag { z-index: 1; }
-.ck-tag.edge { z-index: 0; }
 .ck-me { z-index: 1; }
 #ck-corner, #ck-bottom { z-index: 2; }
 .ck-held { display: flex; align-items: center; background: #fffaf0; border: .16em solid var(--c); border-radius: 1.3em; padding: .08em .22em; margin-bottom: .1em; box-shadow: 0 .14em 0 rgba(0,0,0,.3); }
