@@ -390,10 +390,10 @@ function createKitchenGame(ctx) {
       },
       opcoesDaRodada: (room) => ({ events: room.kitchenEvents !== false }),
       opcoes: {
-        titulo: "Cozinha",
-        classe: "ck-opts",
-        botoes: R.CFG.matchOptions.map((m) => ({ chave: "kitchenMin", valor: m, rotulo: m + " min" })).concat({ chave: "kitchenEvents", rotulo: "Eventos" }),
-        css: ".row.ck-opts { flex-wrap: wrap; gap: .25rem; align-items: center; }\n.row.ck-opts[hidden] { display: none; }"
+        grupos: [
+          { titulo: "Duração", botoes: R.CFG.matchOptions.map((m) => ({ chave: "kitchenMin", valor: m, rotulo: m + " min" })) },
+          { titulo: "Modo", botoes: [{ chave: "kitchenEvents", valor: false, rotulo: "Normal" }, { chave: "kitchenEvents", valor: true, rotulo: "Eventos" }] }
+        ]
       }
   });
 }
