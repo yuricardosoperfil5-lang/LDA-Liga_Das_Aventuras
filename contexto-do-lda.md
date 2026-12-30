@@ -1,7 +1,11 @@
 # Contexto do LDA — Liga das Aventuras (para o Claude ler antes de mexer)
 
 Jogo de festa no navegador do celular, 2 a 4 jogadores, 3D (three.js) e multiplayer (socket.io).
-Servidor Node 18+ no Render: `npm start`, variável `CLIENT_DIR=.`. Endereço: https://liga-das-aventuras.onrender.com/
+Servidor Node 18+: `npm start`, variável `CLIENT_DIR=.`. O mesmo código roda em **três servidores, em três lugares**:
+- **São Paulo, Brasil (Hyze Cloud, principal p/ o Brasil):** https://lda-liga-das-aventuras.hyzecloud.app
+- **Virgínia, EUA (Render):** https://liga-das-aventuras.onrender.com
+- **Oregon, EUA (Render, antigo PartyGame):** https://partygame-4b6x.onrender.com
+Todos fazem deploy automático da branch `main` deste repositório. Sala só junta quem entrou pelo mesmo servidor.
 
 ## 1. Regras para quem edita
 
@@ -56,7 +60,8 @@ Cores dos jogadores, pela ordem de entrada: `#ff4d6d #4dabf7 #ffd43b #51cf66`.
 ## 4. Como um minijogo se registra
 
 Minijogos atuais (id · arquivo · ordem): `obstaculos` obstaculos.js 2 · `bola` bola.js 4 ·
-`esconde` esconde-esconde.js 5 · `cozinha` cozinha.js 6.
+`esconde` esconde-esconde.js 5 · `cozinha` cozinha.js 6 · `cacacervo` caca-ao-cervo.js 7.
+(Corrida nas Alturas e Caça aos Cristais foram removidos em 28/12/2026.)
 
 O mesmo arquivo roda no servidor (Node) e no celular:
 

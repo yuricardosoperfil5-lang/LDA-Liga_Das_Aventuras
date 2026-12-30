@@ -2,15 +2,21 @@
 
 Um jogo de festa em 3D para jogar com os amigos **direto no navegador** — no celular ou no computador, **sem baixar nem instalar nada**.
 
-Você cria uma sala, manda o código para os amigos, e todo mundo disputa uma sequência de minijogos rápidos: corrida de obstáculos, futebol com bola gigante, esconde-esconde disfarçado de bicho, campeonato de cozinha e mais. Quem somar mais pontos no final é o campeão.
+Você cria uma sala, manda o código para os amigos, e todo mundo disputa uma sequência de minijogos rápidos: corrida de obstáculos, futebol com bola gigante, esconde-esconde disfarçado de bicho, campeonato de cozinha e caça ao cervo. Quem somar mais pontos no final é o campeão.
 
-## ▶ Jogar agora
+## ▶ Jogar agora — escolha o servidor
 
-**https://liga-das-aventuras.onrender.com/**
+O LDA roda em **três servidores diferentes, em três lugares diferentes**. O jogo é o mesmo nos três; o que muda é a distância até você — quanto mais perto o servidor, menor o atraso (ping). **Todos os jogadores da mesma sala precisam entrar pelo mesmo link.**
 
-É só abrir o link. No celular, vire o aparelho deitado (na horizontal) para jogar melhor.
+| Servidor | Onde fica | Link |
+|---|---|---|
+| 🇧🇷 **São Paulo (principal)** | São Paulo, Brasil — menor ping para quem joga do Brasil | **https://lda-liga-das-aventuras.hyzecloud.app** |
+| 🇺🇸 Virgínia | Virgínia, Estados Unidos (costa leste) | https://liga-das-aventuras.onrender.com |
+| 🇺🇸 Oregon | Oregon, Estados Unidos (costa oeste) | https://partygame-4b6x.onrender.com |
 
-> Na primeira abertura do dia, o jogo pode levar até um minuto para "acordar". Se demorar, espere um pouquinho e recarregue a página.
+**Joga do Brasil? Use o de São Paulo.** É só abrir o link. No celular, vire o aparelho deitado (na horizontal) para jogar melhor.
+
+> Nos servidores dos Estados Unidos (Render), na primeira abertura do dia o jogo pode levar até um minuto para "acordar". Se demorar, espere um pouquinho e recarregue a página.
 
 ---
 
@@ -27,12 +33,11 @@ São **2 a 4 jogadores** por sala. Se a internet de alguém cair no meio, dá pa
 
 | Minijogo | Como é | Tempo |
 |---|---|---|
-| **Corrida nas Alturas** | Suba pulando de plataforma em plataforma até o topo. Caiu? Volta para o último ponto de controle. | 90 s |
-| **Corrida de Obstáculos** | Corra desviando de barras giratórias, muros e pêndulos até a linha de chegada. | 100 s |
-| **Caça aos Cristais** | Pegue mais cristais que todo mundo antes do tempo acabar. | 60 s |
+| **Corrida de Obstáculos** | Pista larga estilo corrida maluca: barras giratórias, buracos, muros que deslizam, ponte de martelos, esteira e pinos. Dá para empurrar os outros jogadores. Caiu? Volta para o último ponto de controle. | 2 min |
 | **Bola Gigante** | Dois times e uma bola enorme. Empurre a bola e faça mais gols que o outro time. | 90 s |
 | **Esconde-Esconde** | Um jogador vira caçador com uma espingarda de 5 balas. Os outros se disfarçam de bicho e se escondem numa vila cheia de animais de verdade. Quem é quem? | 10 s para esconder + 2 min de caça |
-| **Campeonato de Cozinha** | Cada um na sua cozinha, com 3 pedidos ao mesmo tempo: pegue, lave, corte, cozinhe sem queimar e entregue no prazo. | 3 a 8 min (o dono da sala escolhe) |
+| **Campeonato de Cozinha** | Cada um na sua cozinha, com 2 pedidos ao mesmo tempo: pegue, lave, corte, cozinhe sem queimar e entregue no prazo. | 3 a 8 min (o dono da sala escolhe) |
+| **Caça ao Cervo** | Cada jogador numa torre de caça, mirando com luneta nos cervos da floresta. Tiro em ponto vital derruba; tiro no corpo só fere e o cervo foge. A câmera segue a bala em câmera lenta. | 90 s |
 
 ### Esconde-Esconde, em detalhes
 
@@ -77,7 +82,7 @@ O jogo passou por otimizações de desempenho com resultados medidos, dos dois l
 
 - **Gráficos e memória (da v2 para a v3)** — 38% menos chamadas de desenho por quadro, 82% menos texturas na placa de vídeo (de ~70 para ~13 por cena), 53% menos memória de textura (de ~143 MB para ~67 MB) e metade da memória usada por quadro. A qualidade gráfica se ajusta sozinha durante a partida para o jogo não travar em celular fraco.
 - **Rede durante a partida (da v2 para a v3)** — um jogador parado manda 87% menos mensagens para o servidor (de 16 para 2 por segundo), economizando internet e bateria.
-- **Servidor mais perto (ping)** — em 27/12/2026 o servidor saiu de Oregon, na costa oeste dos Estados Unidos, para a **Virgínia**, na costa leste, a região mais próxima do Brasil que a hospedagem oferece. Num teste comparando os dois servidores do Brasil, a Virgínia respondeu mais rápido, ou seja, menos atraso entre apertar o botão e o jogo responder. O endereço do jogo passou a ser https://liga-das-aventuras.onrender.com/.
+- **Servidores mais perto (ping)** — o jogo começou em Oregon (costa oeste dos EUA), ganhou um servidor na **Virgínia** (costa leste, 27/12/2026) e depois um em **São Paulo, no Brasil** (30/12/2026), que é o principal para quem joga do Brasil. Os três continuam no ar, cada um no seu endereço (veja "Jogar agora" no topo).
 
 O relatório completo, com todas as medições, está em [RELATORIO_OTIMIZACAO.md](./RELATORIO_OTIMIZACAO.md).
 
@@ -113,7 +118,9 @@ Depois abra `http://localhost:3000` no navegador.
 | 21/12/2026 | — | O jogo ganha o nome **LDA — Liga das Aventuras**. |
 | 26/12/2026 | 1.5.0 | Chega o **Campeonato de Cozinha**, o sexto minijogo. |
 | 27/12/2026 | 1.6.0 | O servidor sai de Oregon para a **Virgínia**, mais perto do Brasil, melhorando o ping; o endereço do jogo passa a ser https://liga-das-aventuras.onrender.com/. |
+| 29/12/2026 | 1.7.0 | Chega a **Caça ao Cervo**; cozinha maior com painel de pedidos na parede; Shift Lock e teclas personalizáveis no PC. Corrida nas Alturas e Caça aos Cristais saem do jogo. |
+| 30/12/2026 | 1.7.0 | Novo servidor em **São Paulo** (https://lda-liga-das-aventuras.hyzecloud.app), o principal para o Brasil. Virgínia e Oregon seguem no ar. |
 
-**Versão atual: 1.6.0** (27/12/2026).
+**Versão atual: 1.7.0** (29/12/2026).
 
 Sugestões são bem-vindas: abra uma *issue* aqui no GitHub contando sua ideia.
