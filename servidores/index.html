@@ -6,21 +6,38 @@
 <meta name="theme-color" content="#1b2a6b">
 <title>LDA — Liga das Aventuras · Escolha o servidor</title>
 <meta name="description" content="Escolha o servidor do LDA — Liga das Aventuras: São Paulo, Virgínia ou Oregon, e entre no jogo.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="LDA — Liga das Aventuras">
+<meta property="og:title" content="LDA — Liga das Aventuras · Escolha o servidor">
+<meta property="og:description" content="Escolha o servidor e entre no jogo: São Paulo, Virgínia ou Oregon. Todos da mesma sala precisam entrar pelo mesmo servidor.">
+<meta property="og:url" content="https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/">
+<meta property="og:image" content="https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/previa-lda.svg">
+<meta property="og:image:type" content="image/svg+xml">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Logo do LDA — Liga das Aventuras sobre a imagem da tela inicial do jogo">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LDA — Liga das Aventuras · Escolha o servidor">
+<meta name="twitter:description" content="Escolha o servidor e entre no jogo: São Paulo, Virgínia ou Oregon.">
+<meta name="twitter:image" content="https://yuricardosoperfil5-lang.github.io/LDA-Liga_Das_Aventuras/servidores/previa-lda.svg">
+<link rel="icon" href="logo-lda.svg">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     min-height: 100svh;
-    background: linear-gradient(180deg, #7ccbff 0%, #bfe8ff 45%, #8fe08a 100%);
+    background:
+      linear-gradient(180deg, rgba(10,25,70,.28) 0%, rgba(10,25,70,.10) 35%, rgba(10,25,70,.38) 100%),
+      url("fundo-lda.svg") center / cover no-repeat fixed,
+      linear-gradient(180deg, #7ccbff 0%, #bfe8ff 45%, #8fe08a 100%);
     color: #14213d;
     display: flex; flex-direction: column; align-items: center;
     padding: 28px 16px 40px;
   }
-  h1 {
-    font-size: clamp(2rem, 8vw, 3.4rem);
-    font-weight: 900; letter-spacing: .02em; text-align: center;
-    color: #1b2a6b;
-    text-shadow: 0 2px 0 rgba(255,255,255,.7);
+  h1 { text-align: center; line-height: 0; }
+  h1 img {
+    width: min(430px, 88vw); height: auto;
+    filter: drop-shadow(0 6px 10px rgba(10,25,70,.45));
   }
   .sub {
     margin-top: 6px; text-align: center;
@@ -57,11 +74,11 @@
     font-size: 1rem; line-height: 1.45; text-align: center;
   }
   .aviso strong { color: #ffd93d; }
-  footer { margin-top: 22px; font-size: .85rem; color: #24406e; text-align: center; }
+  footer { margin-top: 22px; font-size: .85rem; color: #fff; text-align: center; text-shadow: 0 1px 5px rgba(10,25,70,.8); }
 </style>
 </head>
 <body>
-  <h1>🏆 LDA</h1>
+  <h1><img src="logo-lda.svg" alt="LDA — Liga das Aventuras"></h1>
   <p class="sub">Liga das Aventuras — escolha o servidor pra jogar</p>
 
   <nav class="lista">
