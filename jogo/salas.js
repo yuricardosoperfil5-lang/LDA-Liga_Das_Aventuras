@@ -220,18 +220,38 @@ var __prTm = 0;
 function __prStop() {
   (clearInterval(__prTm), (__prTm = 0));
 }
+// Opções de um minijogo (campo "opcoes" do arquivo dele): grupos de botões dentro do cartão.
+function __prGrupos(a) {
+  let o = a.opcoes;
+  return o ? o.grupos || [{ titulo: o.titulo, botoes: o.botoes }] : [];
+}
 function __prCat(e, t) {
   let g = e.minigames.filter((a) => a.implemented !== !1),
-    p = Array.isArray(e.pick) ? e.pick : g.map((a) => a.id);
-  ((we("mg").innerHTML = g
+    p = Array.isArray(e.pick) ? e.pick : g.map((a) => a.id),
+    r = we("mg"),
+    f = r.contains(document.activeElement) && (document.activeElement.dataset.k || document.activeElement.dataset.g);
+  r.innerHTML = g
     .map((a) => {
       let m = a.visual || ["gamepad", "#ffb84a", "Minijogo"],
         o = p.includes(a.id),
-        d = Math.round(a.durationMs / 1e3);
-      return `<button type="button" class="game${o ? " on" : ""}" data-g="${a.id}" style="--g:${m[1]}" title="${or(a.name)} · ${Math.floor(d / 60)}:${String(d % 60).padStart(2, "0")} — ${or(a.desc)}" aria-pressed="${o}"${t ? "" : " disabled"}><i><b class="ic ic-${m[0]}"></b></i><span>${or(a.name)}</span></button>`;
+        d = Math.round(a.durationMs / 1e3),
+        ops = __prGrupos(a)
+          .map(
+            (gr, i) =>
+              `<div class="mg-gr" role="group" aria-label="${or(gr.titulo)}"><small>${or(gr.titulo)}:</small><div>${gr.botoes
+                .map((b, j) => {
+                  let on = b.valor === undefined ? e[b.chave] !== false : e[b.chave] === b.valor;
+                  return `<button type="button" class="mg-opt${on ? " on" : ""}" data-k="${a.id}:${i}:${j}" aria-pressed="${on}"${t && o ? "" : " disabled"}>${or(b.rotulo)}</button>`;
+                })
+                .join("")}</div></div>`,
+          )
+          .join("");
+      // quem não é anfitrião continua vendo só os minijogos escolhidos
+      return `<div class="mg-card${o ? " on" : ""}" style="--g:${m[1]}"${t || o ? "" : " hidden"}><button type="button" class="mg-top" data-g="${a.id}" title="${or(a.name)} · ${Math.floor(d / 60)}:${String(d % 60).padStart(2, "0")} — ${or(a.desc)}" aria-pressed="${o}"${t ? "" : " disabled"}><i><b class="ic ic-${m[0]}"></b></i><span>${or(a.name)}</span></button><div class="mg-op">${ops}</div></div>`;
     })
-    .join("")),
-    (we("mgCount").textContent = t ? `${p.length} de ${g.length} na partida` : `${p.length} na partida`));
+    .join("");
+  we("mgCount").textContent = `${p.length} de ${g.length}`;
+  f && r.querySelector(`[data-k="${f}"],[data-g="${f}"]`)?.focus();
 }
 function __prNext(e) {
   __prStop();
@@ -276,7 +296,7 @@ function Gh() {
         return `<button class="chip${i && i.character === a ? " on" : ""}" data-c="${a}"${n && n !== i ? " disabled" : ""}><i class="pav pav-${a}"></i><span>${Qs[a]}</span></button>`;
       })
       .join("")),
-    (we("hostBox").hidden = !t),
+    (we("rMinus").hidden = we("rPlus").hidden = !t),
     (we("waitMsg").hidden = t),
     (we("waitMsg").textContent = `Aguardando o anfitrião iniciar · ${e.totalRounds} rodada${e.totalRounds > 1 ? "s" : ""}`),
     __prCat(e, t),
@@ -294,8 +314,14 @@ we("chars").onclick = async (e) => {
   i.ok ? localStorage.setItem("pr.char", t.dataset.c) : $t(Dn[i.error] || i.error);
 };
 we("mg").onclick = async (e) => {
-  let b = e.target.closest(".game");
+  let b = e.target.closest("button");
   if (!b || b.disabled || !Se.room) return;
+  if (b.dataset.k) {
+    // opção de um minijogo (duração, modo e, no futuro, mapa)
+    let [id, i, j] = b.dataset.k.split(":"),
+      o = __prGrupos(Se.room.minigames.find((a) => a.id === id))[i].botoes[j];
+    return Je.emit("lobby:setup", { [o.chave]: o.valor === undefined ? !b.classList.contains("on") : o.valor });
+  }
   let g = b.dataset.g,
     p = Array.isArray(Se.room.pick) ? [...Se.room.pick] : Se.room.minigames.map((a) => a.id);
   if (p.includes(g)) {
@@ -476,58 +502,6 @@ Je.on("round:preparar", function (e) {
 Je.on("round:results", function (e) {
   e.next && e.next.arquivo && window.LDA.minijogo(e.next.arquivo);
 });
-
-// ---------- opções de cada minijogo no lobby (só o anfitrião vê a caixa #hostBox) ----------
-// Quem descreve as opções é o próprio arquivo do minijogo (campo "opcoes").
-var linhasDeOpcoes = {};
-function criarLinhaDeOpcoes(caixa, id, op) {
-  op.css && window.LDA.estilo("css-opcoes-" + id, op.css);
-  var linha = document.createElement("div");
-  linha.className = "row " + (op.classe || "");
-  linha.innerHTML =
-    "<small>" +
-    op.titulo +
-    "</small>" +
-    op.botoes
-      .map(function (b) {
-        return (
-          '<button type="button" class="chip" data-chave="' +
-          b.chave +
-          '"' +
-          (b.valor === undefined ? "" : ' data-valor="' + b.valor + '"') +
-          ">" +
-          b.rotulo +
-          "</button>"
-        );
-      })
-      .join("");
-  linha.addEventListener("click", function (e) {
-    var b = e.target.closest("button");
-    if (!b) return;
-    var d = {};
-    d[b.dataset.chave] = b.dataset.valor === undefined ? !b.classList.contains("on") : +b.dataset.valor;
-    Je.emit("lobby:setup", d);
-  });
-  caixa.appendChild(linha);
-  return linha;
-}
-function pintarOpcoes(sala) {
-  var caixa = document.getElementById("hostBox");
-  if (!caixa || !sala || !sala.minigames) return;
-  sala.minigames.forEach(function (jogo) {
-    var op = jogo.opcoes;
-    if (!op) return;
-    var linha = linhasDeOpcoes[jogo.id];
-    if (!linha || !linha.isConnected) linha = linhasDeOpcoes[jogo.id] = criarLinhaDeOpcoes(caixa, jogo.id, op);
-    linha.hidden = !!sala.pick && sala.pick.indexOf && sala.pick.indexOf(jogo.id) < 0;
-    linha.querySelectorAll("button").forEach(function (b) {
-      var ligado = b.dataset.valor === undefined ? sala[b.dataset.chave] !== false : +b.dataset.valor === sala[b.dataset.chave];
-      b.classList.toggle("on", ligado);
-      b.setAttribute("aria-pressed", ligado);
-    });
-  });
-}
-Je.on("room:state", pintarOpcoes);
 
 window.PRApp = {
   net: Je,
