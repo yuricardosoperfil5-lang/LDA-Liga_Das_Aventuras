@@ -81,8 +81,9 @@ O celular só baixa o arquivo quando a partida precisa (cache com ETag).
   `start(agora)`, `onState(jogador, posição, agora)`, `onAction(jogador, tipo, dados)`, `tick(agora)`,
   `done()`, `ranking() -> [{id, rank, value, points?, detail?}]`, `extra()?`, `snapshot()` (para quem reconecta)
 - `extra()` pode trazer `titulo` e `icone` para a tela de resultado.
-- Opções no lobby (só a cozinha usa): `estado(sala)`, `ajustar(sala, dados)`, `opcoesDaRodada(sala)`,
-  `opcoes: { titulo, classe, botoes: [{chave, valor, rotulo}], css }`
+- Opções no lobby (hoje só a cozinha usa): `estado(sala)`, `ajustar(sala, dados)`, `opcoesDaRodada(sala)`,
+  `opcoes: { grupos: [{ titulo, botoes: [{chave, valor, rotulo}] }] }`. Os botões aparecem no cartão do
+  minijogo na janela "Modo de jogo". Um futuro "Mapa" é só mais um grupo (valor pode ser texto).
 
 ### Celular: `navegador(motor)` devolve `{ montar, resultado? }`
 
