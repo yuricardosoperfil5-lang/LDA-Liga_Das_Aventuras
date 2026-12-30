@@ -50,11 +50,6 @@
     background: #0a7a34; color: #fff; font-size: .78rem; font-weight: 700;
     padding: 3px 10px; border-radius: 999px;
   }
-  .ping {
-    text-align: right; font-weight: 800; font-size: 1.05rem; color: #1b2a6b;
-    min-width: 86px;
-  }
-  .ping small { display: block; font-weight: 600; font-size: .72rem; color: #5a6f92; }
   .aviso {
     margin-top: 26px; max-width: 560px; width: 100%;
     background: rgba(27,42,107,.92); color: #fff;
@@ -77,7 +72,6 @@
         <span class="detalhe">Brasil · menor ping pra quem joga daqui</span><br>
         <span class="selo">⭐ Recomendado</span>
       </span>
-      <span class="ping" data-ping="https://lda-liga-das-aventuras.hyzecloud.app">medindo…<small>ping</small></span>
     </a>
 
     <a class="servidor" href="https://liga-das-aventuras.onrender.com">
@@ -86,7 +80,6 @@
         <span class="nome">Virgínia</span>
         <span class="detalhe">Estados Unidos · pode levar até 1 min pra acordar</span>
       </span>
-      <span class="ping" data-ping="https://liga-das-aventuras.onrender.com">medindo…<small>ping</small></span>
     </a>
 
     <a class="servidor" href="https://partygame-4b6x.onrender.com">
@@ -95,7 +88,6 @@
         <span class="nome">Oregon</span>
         <span class="detalhe">Estados Unidos · pode levar até 1 min pra acordar</span>
       </span>
-      <span class="ping" data-ping="https://partygame-4b6x.onrender.com">medindo…<small>ping</small></span>
     </a>
   </nav>
 
@@ -104,35 +96,5 @@
 
   <footer>LDA — Liga das Aventuras · 2 a 4 jogadores por sala</footer>
 
-<script>
-  // Mede o ping aproximado até cada servidor sem travar a página.
-  // Se demorar demais (servidor dormindo), mostra "acordando…" e tenta de novo.
-  async function medir(url, el) {
-    const limite = 15000;
-    for (let tentativa = 0; tentativa < 3; tentativa++) {
-      const inicio = performance.now();
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), limite);
-      try {
-        await fetch(url + "/?ping=" + Date.now(), { mode: "no-cors", cache: "no-store", signal: ctrl.signal });
-        clearTimeout(timer);
-        const ms = Math.round(performance.now() - inicio);
-        if (ms > 4000 && tentativa < 2) {
-          // Primeira resposta lenta = servidor acordando; mede de novo já acordado.
-          el.innerHTML = "acordando…<small>ping</small>";
-          continue;
-        }
-        el.innerHTML = ms + " ms<small>ping</small>";
-        el.style.color = ms < 100 ? "#0a7a34" : (ms < 200 ? "#b8860b" : "#c0392b");
-        return;
-      } catch (e) {
-        clearTimeout(timer);
-        el.innerHTML = "acordando…<small>ping</small>";
-      }
-    }
-    el.innerHTML = "—<small>ping</small>";
-  }
-  document.querySelectorAll("[data-ping]").forEach(el => medir(el.dataset.ping, el));
-</script>
 </body>
 </html>
