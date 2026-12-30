@@ -11153,24 +11153,25 @@ function __prLobbyBg(e) {
   ((__prLB = e),
     (__prScn.visible = !e),
     document.body.classList.toggle("lobbybg", e),
+    document.body.classList.remove("vitbg"),
     (Ht.scene.background = e ? null : __prSky),
     Ht.renderer.setClearAlpha(e ? 0 : 1));
 }
 async function Pp(e, t = {}) {
   let i = ++Ap;
-  (PRPerf.freeze(2e3), (Rh = !0), (Ai.visible = !0), Ht.setShift(t.shift || 0), __prLobbyBg(!!t.lobby), await ES(), Ht.ready());
-  let r = t.tags !== !1,
+  (PRPerf.freeze(2e3), (Rh = !0), (Ai.visible = !0), Ht.setShift(t.vit ? 0 : t.shift || 0), __prLobbyBg(!!(t.lobby || t.vit)), (__vit = !!t.vit), t.vit && (document.body.classList.remove("lobbybg"), document.body.classList.add("vitbg")), await ES(), Ht.ready());
+  let r = t.tags !== !1 && !t.vit,
     a = new Set(e.map((s) => s.id)),
     n = [...e].sort((s, o) => s.slot - o.slot).map((s) => s.id);
   for (let [s, o] of Rn) a.has(s) || (o.ch.remove(), Rn.delete(s));
   for (let s of e) {
     let o = r ? (s.total ? `${s.nick} · ${s.total}` : s.nick) : null,
       l = Rn.get(s.id);
-    if (!l || l.name !== s.character) {
+    if (!l || l.name !== s.character || l.vit !== !!t.vit) {
       let u = await Da.create(s.character, { nick: o, color: s.color, ring: r });
       if (i !== Ap) return;
       (l && l.ch.remove(),
-        (l = { ch: u, name: s.character, label: o, anim: null }),
+        (l = { ch: u, name: s.character, label: o, anim: null, vit: !!t.vit }),
         Rn.set(s.id, l),
         Ai.add(u.group),
         r && u.set("spawn", !0));
@@ -11179,8 +11180,59 @@ async function Pp(e, t = {}) {
     l.ch.group.position.set(h, 0, c);
     let d = (t.anim && t.anim[s.id]) || null;
     (d ? l.ch.state !== d && l.ch.set(d) : l.anim && l.ch.set("idle"), (l.anim = d));
+    l.ch.group.scale.setScalar(1);
+    if (t.vit && !l.disc) {
+      l.disc = new It(new kd(1, 40), new Qt({ color: s.color, transparent: !0, opacity: 0.8, depthWrite: !1 }));
+      ((l.disc.rotation.x = -Math.PI / 2), (l.disc.position.y = 0.02), l.ch.group.add(l.disc));
+    }
   }
+  __vitTags(t.vit ? [...e].sort((s, o) => s.slot - o.slot) : []);
 }
+var __vit = !1;
+/* tela de resultado: etiquetas "Nome · pontos" sobre os heróis */
+function __vitTags(lista) {
+  let c = document.getElementById("vitTags");
+  c &&
+    c.replaceChildren(
+      ...lista.map((s) => {
+        let d = document.createElement("div"),
+          n = document.createElement("span"),
+          p = document.createElement("b"),
+          m = document.createElement("i");
+        m.textContent = " · ";
+        return ((d.dataset.id = s.id), d.style.setProperty("--c", s.color), (n.textContent = s.nick), (p.textContent = s.total || 0), d.append(n, m, p), d);
+      }),
+    );
+}
+/* põe cada herói na área que o painel deixa livre (vale para celular em pé, deitado e PC) */
+function __vitPos() {
+  let c = document.getElementById("vitTags"),
+    q = document.querySelector("#s-results .board");
+  if (!c || !q || !c.children.length) return;
+  let W = innerWidth,
+    H = innerHeight,
+    b = q.getBoundingClientRect(),
+    pe = H > W,
+    larg = pe ? W : b.left,
+    pes = pe ? b.top - H * 0.03 : H * 0.74,
+    n = c.children.length,
+    vaga = Math.min(larg / n, H * (pe ? 0.21 : 0.36)),
+    alt = Math.min(H * (pe ? 0.16 : 0.29), vaga * (pe ? 1.25 : 1.2), pes * 0.55);
+  wp.updateMatrixWorld();
+  [...c.children].forEach((tag, i) => {
+    let l = Rn.get(tag.dataset.id);
+    if (!l) return;
+    let x = larg / 2 + (i - (n - 1) / 2) * vaga,
+      dir = new U((x / W) * 2 - 1, 1 - (pes / H) * 2, 0.5).unproject(wp).sub(wp.position).normalize(),
+      pos = wp.position.clone().addScaledVector(dir, -wp.position.y / dir.y),
+      z = -pos.clone().applyMatrix4(wp.matrixWorldInverse).z,
+      esc = alt / ((H / (2 * Math.tan((19 * Math.PI) / 180) * z)) * __VIT_H);
+    (l.ch.group.position.copy(pos), l.ch.group.scale.setScalar(esc), l.disc && l.disc.scale.setScalar(Math.min(__VIT_H * 0.46, (vaga * 0.47 * __VIT_H) / alt)));
+    tag.classList.toggle("duas", vaga < 125);
+    ((tag.style.left = x + "px"), (tag.style.top = pes - alt * 1.14 + "px"), (tag.style.maxWidth = vaga - 4 + "px"));
+  });
+}
+var __VIT_H = 1.65;
 var wp,
   Rp,
   Ai,
@@ -11231,13 +11283,14 @@ var wp,
         Ip.forEach((t) => {
           ((t.position.x += e * t.userData.v), t.position.x > 42 && (t.position.x = -42));
         }),
-        Rn.forEach((t) => t.ch.update(e)));
+        Rn.forEach((t) => t.ch.update(e)),
+        __vit && __vitPos());
     });
     An = {
       show: Pp,
       showcase: () => Pp(TS, { tags: !1 }),
       hide() {
-        (__prLobbyBg(!1), (Rh = !1), (Ai.visible = !1));
+        (__prLobbyBg(!1), (__vit = !1), (Rh = !1), (Ai.visible = !1));
       },
     };
   });
@@ -11706,8 +11759,8 @@ var kS,
       lobby(e) {
         (Er.leave(), An.show(e, { shift: 0, lobby: 1 }));
       },
-      results(e, t) {
-        (Er.leave(), An.show(e, { shift: 0.2, anim: t }));
+      results(e, t, v) {
+        (Er.leave(), An.show(e, { shift: 0.2, anim: t, vit: v }));
       },
       play(e) {
         return (An.hide(), Er.enter(e));
