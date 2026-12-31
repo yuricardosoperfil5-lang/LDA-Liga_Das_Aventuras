@@ -11191,7 +11191,9 @@ async function Pp(e, t = {}) {
 var __vit = !1;
 /* tela de resultado: etiquetas "Nome · pontos" sobre os heróis */
 function __vitTags(lista) {
-  let c = document.getElementById("vitTags");
+  let c = document.getElementById("vitTags"),
+    t = document.querySelector(".screen.on");
+  c && t && lista.length && c.parentNode !== t && t.append(c);
   c &&
     c.replaceChildren(
       ...lista.map((s) => {
@@ -11207,7 +11209,7 @@ function __vitTags(lista) {
 /* põe cada herói na área que o painel deixa livre (vale para celular em pé, deitado e PC) */
 function __vitPos() {
   let c = document.getElementById("vitTags"),
-    q = document.querySelector("#s-results .board");
+    q = c && c.parentNode.querySelector(".board");
   if (!c || !q || !c.children.length) return;
   let W = innerWidth,
     H = innerHeight,

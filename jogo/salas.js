@@ -457,12 +457,14 @@ function lf(e) {
     (we("standings").innerHTML = e.standings
       .map(
         (i) =>
-          `<li style="--c:${i.color}"><span class="pos p${i.pos}">${i.pos}º</span><span class="nm">${or(i.nick)}</span><b>${i.total} pts</b></li>`,
+          `<li style="--c:${i.color}"><span class="pos p${i.pos}">${i.pos}</span><span class="nm">${or(i.nick)}</span><b>${i.total} pts</b></li>`,
       )
       .join("")),
     (we("again").hidden = Se.room.hostId !== Se.me),
     (we("finalWait").hidden = Se.room.hostId === Se.me),
     ar("final"),
+    (__vitXp.hidden = !0),
+    we("s-final").classList.toggle("cheia", e.standings.length > 2),
     Et.emit("confetti"),
     Fr("champion"),
     wt)
@@ -474,6 +476,7 @@ function lf(e) {
       wt.results(
         Se.room.players.map((r) => ({ ...r, total: (e.standings.find((a) => a.id === r.id) || r).total })),
         i,
+        !0,
       ));
   }
 }
@@ -510,8 +513,11 @@ window.PRApp = {
   state: Se,
   go: ar,
   render: Gh,
-  // o "+40 XP" vira o botão roxo da tela de resultado
-  toast: (m, i) => (Se.mode === "results" && /^\+\d+ XP$/.test(m) ? ((__vitXp.textContent = m), (__vitXp.hidden = !1)) : $t(m, i)),
+  // o "+40 XP" vira o botão roxo da tela de resultado (rodada e final)
+  toast: (m, i) =>
+    (Se.mode === "results" || (Se.mode === "final" && document.body.classList.contains("vitbg"))) && /^\+\d+ XP$/.test(m)
+      ? (we("s-" + Se.mode).append(__vitXp), (__vitXp.textContent = m), (__vitXp.hidden = !1))
+      : $t(m, i),
   play: Fr,
   share: Sc,
   get view() {
@@ -529,7 +535,7 @@ Je.connect().then((e) => {
 });
 })();
 
-// ---------- tela de resultado da rodada: cenário, etiquetas e botão de XP ----------
+// ---------- telas de resultado (rodada e final): cenário, etiquetas e botão de XP ----------
 var __vitXp = document.createElement("div");
 (function () {
   __vitXp.id = "vitXp";
@@ -549,23 +555,37 @@ body.vitbg #vitTags{display:block;position:fixed;inset:0;pointer-events:none}
 #vitTags .duas span{max-width:100%}
 #vitTags span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 body.vitbg #vitXp:not([hidden]){display:block;position:fixed;left:50%;bottom:max(env(safe-area-inset-bottom),.6rem);transform:translateX(-50%);background:linear-gradient(#e83cf5,#a812c4);color:#fff;border:3px solid #6d1590;border-radius:99px;padding:.3em 1.6em;font-weight:800;font-size:clamp(14px,4.4vmin,24px);box-shadow:0 4px 0 rgba(60,10,80,.3);white-space:nowrap}
-body.vitbg #s-results{flex-direction:row;align-items:center;justify-content:flex-end;padding:.5rem max(env(safe-area-inset-right),1.2vw) .5rem .5rem}
-body.vitbg #s-results .board{box-sizing:border-box;width:min(38vw,34rem);max-height:96vh;overflow:auto;margin:0;font-size:clamp(11px,min(3.4vh,2vw),22px);background:#fdf3da;border:.3em solid #f6c544;border-radius:1em;padding:.8em 1em;filter:drop-shadow(0 8px 14px rgba(60,40,0,.25))}
+body.vitbg :is(#s-results,#s-final){flex-direction:row;align-items:center;justify-content:flex-end;padding:.5rem max(env(safe-area-inset-right),1.2vw) .5rem .5rem}
+body.vitbg :is(#s-results,#s-final) .board{box-sizing:border-box;width:min(38vw,34rem);max-height:96vh;overflow:auto;margin:0;font-size:clamp(11px,min(3.4vh,2vw),22px);background:#fdf3da;border:.3em solid #f6c544;border-radius:1em;padding:.8em 1em;filter:drop-shadow(0 8px 14px rgba(60,40,0,.25))}
 body.vitbg .board::before,body.vitbg .board::after{display:none!important}
-body.vitbg .board small#resGame{font-size:.95em;font-weight:800;color:#a8763a}
+body.vitbg .board small#resGame,body.vitbg #s-final .board>small{font-size:.95em;font-weight:800;color:#a8763a}
 body.vitbg .board h2{font-size:1.3em;margin:.3em 0 .5em;padding:.25em .6em;border-radius:99px;background:linear-gradient(#e83cf5,#a812c4);border:.14em solid #5d1582;color:#fff;text-shadow:0 .1em 0 rgba(60,0,80,.6)}
-body.vitbg #rankList{margin:0 0 .6em;padding:0;list-style:none}
-body.vitbg #rankList li{display:flex;align-items:center;gap:.6em;margin:.35em 0;padding:.3em .7em;background:#fff;border:1px solid #c9c3b8;border-bottom-width:.22em;border-radius:.45em;position:relative;font-size:1.05em;font-weight:800}
-body.vitbg #rankList li::before{content:"";width:.35em;height:1.8em;border-radius:9px;background:var(--c);flex:none}
-body.vitbg #rankList .pos{background:none;border:0;box-shadow:none;width:1.1em;min-width:0;padding:0;font-size:1.6em;line-height:1;color:#7a5a3a}
-body.vitbg #rankList .pos.p1{color:#f08a12}body.vitbg #rankList .pos.p2{color:#8b2bd9}
-body.vitbg #rankList .nm{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body.vitbg #rankList b{color:#238a3c}
-body.vitbg #rankList small{color:#7d746a;min-width:3.6em;text-align:right}
+body.vitbg :is(#rankList,#standings){margin:0 0 .6em;padding:0;list-style:none}
+body.vitbg :is(#rankList,#standings) li{display:flex;align-items:center;gap:.6em;margin:.35em 0;padding:.3em .7em;background:#fff;border:1px solid #c9c3b8;border-bottom-width:.22em;border-radius:.45em;position:relative;font-size:1.05em;font-weight:800}
+body.vitbg :is(#rankList,#standings) li::before{content:"";width:.35em;height:1.8em;border-radius:9px;background:var(--c);flex:none}
+body.vitbg :is(#rankList,#standings) .pos{background:none;border:0;box-shadow:none;width:1.1em;min-width:0;padding:0;font-size:1.6em;line-height:1;color:#7a5a3a}
+body.vitbg :is(#rankList,#standings) .pos.p1{color:#f08a12}body.vitbg :is(#rankList,#standings) .pos.p2{color:#8b2bd9}
+body.vitbg :is(#rankList,#standings) .nm{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.vitbg :is(#rankList,#standings) b{color:#238a3c}
+body.vitbg :is(#rankList,#standings) small{color:#7d746a;min-width:3.6em;text-align:right}
 body.vitbg #resNote{margin-top:.5em;font-weight:800;font-size:1em}
+body.vitbg #champ{align-self:center;max-width:100%;overflow-wrap:anywhere;font-size:1.6em;line-height:1.25;padding:.15em .8em;border-radius:99px;background:linear-gradient(#e83cf5,#a812c4);border:.1em solid #5d1582;color:#fff;text-shadow:0 .1em 0 rgba(60,0,80,.6)}
+body.vitbg #finalWait{font-weight:800;font-size:1em;opacity:1}
+body.vitbg #s-final .row .btn{white-space:nowrap;min-width:max-content;padding-left:.3em;padding-right:.3em}
 body.vitbg #rotate{display:none!important}
 body.vitbg #toast{top:max(env(safe-area-inset-top),.6rem);bottom:auto}
-@media (orientation:portrait){body.vitbg #s-results{flex-direction:column;justify-content:flex-end;padding:.5rem .5rem calc(env(safe-area-inset-bottom) + 3.6rem)}body.vitbg #toast{top:64px;font-size:13px;width:max-content;max-width:94vw;padding:.3em .8em}body.vitbg #s-results .board{width:min(96vw,30rem);font-size:clamp(12px,min(3.8vw,2.2vh),20px)}}
+@media (orientation:portrait){body.vitbg :is(#s-results,#s-final){flex-direction:column;justify-content:flex-end;padding:.5rem .5rem calc(env(safe-area-inset-bottom) + 3.6rem)}body.vitbg #toast{top:64px;font-size:13px;width:max-content;max-width:94vw;padding:.3em .8em}body.vitbg :is(#s-results,#s-final) .board{width:min(96vw,30rem);font-size:clamp(12px,min(3.8vw,2.2vh),20px)}}
+/* tela final com 3 ou 4 jogadores em tela baixa: painel mais compacto, para caber o botão Sair e não cobrir os heróis */
+@media (max-height:760px){
+body.vitbg #s-final.cheia .board{gap:.3em;padding:.5em .8em}
+body.vitbg #s-final.cheia #champ{font-size:1.25em;padding:.1em .7em}
+body.vitbg #s-final.cheia #standings{margin:0;gap:.25em}
+body.vitbg #s-final.cheia #standings li{margin:0;padding:.1em .6em}
+body.vitbg #s-final.cheia #standings li::before{height:1.2em}
+body.vitbg #s-final.cheia #standings .pos{height:auto;font-size:1.35em}
+body.vitbg #s-final.cheia #finalWait{font-size:.85em;line-height:1.15}
+body.vitbg #s-final.cheia .row .btn{min-height:2.5em;padding:0 .8em;border-width:6px 10px 9px;font-size:1.15em}
+}
 `;
   document.head.append(st);
 })();
