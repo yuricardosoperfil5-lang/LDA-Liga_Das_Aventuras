@@ -9,7 +9,14 @@
 
    COMO ATUALIZAR (vale para pessoas e para o Claude em outros chats):
    1. Toda mudança no jogo (nova função, ajuste, correção visível ao jogador) =>
-        a) suba PR_VERSION (1.0.0 -> 1.0.1 correção, 1.1.0 novidade, 2.0.0 mudança grande);
+        a) suba PR_VERSION pela regra de quatro números (ex.: 1.7.0.0), definida pelo Yuri em 2027-01-01:
+           1º número: só muda em atualização muito grande mesmo;
+           2º número: muda a cada minijogo adicionado;
+           3º número: muda a cada atualização de mapa dos minijogos;
+           4º número: muda a cada mudança pequena (configurações, botão novo, pequenas regras).
+           Se uma atualização tiver mudanças de mais de um tipo, só muda UM número: o maior,
+           o mais à esquerda (ex.: mapa novo + mudança de configuração = só o 3º número sobe).
+           Todas as mudanças são registradas nas Novidades, mesmo as pequenas.
         b) adicione uma entrada NO TOPO de PR_NEWS com essa versão, a data (AAAA-MM-DD),
            um título curto e 2 a 6 itens em português, escritos para quem joga (não para quem programa);
         c) a entrada mais nova SEMPRE tem v === PR_VERSION (o selo vermelho de "Novidades" aparece
@@ -26,9 +33,20 @@
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
    ===================================================================================== */
-window.PR_VERSION = "1.7.0";
+window.PR_VERSION = "1.7.1.0";
 
 window.PR_NEWS = [
+  {
+    v: "1.7.1.0",
+    data: "2027-01-01",
+    titulo: "Esconde-Esconde: novo mapa Cidade",
+    itens: [
+      "O Esconde-Esconde ganhou um mapa novo: a Cidade, com prédios, ruas, calçadas e árvores.",
+      "Na Cidade, em vez de animais, os jogadores se disfarçam de pessoas e se misturam com os moradores.",
+      "Só os jogadores fazem barulho: os moradores não têm ícone de fala, então o caçador precisa prestar atenção no som.",
+      "O mapa da Fazenda continua como opção: quem cria a sala escolhe Fazenda ou Cidade no painel Modo de jogo."
+    ]
+  },
   {
     v: "1.7.0",
     data: "2026-12-29",
