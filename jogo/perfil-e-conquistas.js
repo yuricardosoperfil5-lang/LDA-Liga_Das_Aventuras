@@ -33,11 +33,11 @@
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
    ===================================================================================== */
-window.PR_VERSION = "1.7.1.0";
+window.PR_VERSION = "1.7.3.0";
 
 window.PR_NEWS = [
   {
-    v: "1.7.1.0",
+    v: "1.7.3.0",
     data: "2027-01-01",
     titulo: "Esconde-Esconde: novo mapa Cidade",
     itens: [
@@ -45,6 +45,63 @@ window.PR_NEWS = [
       "Na Cidade, em vez de animais, os jogadores se disfarçam de pessoas e se misturam com os moradores.",
       "Só os jogadores fazem barulho: os moradores não têm ícone de fala, então o caçador precisa prestar atenção no som.",
       "O mapa da Fazenda continua como opção: quem cria a sala escolhe Fazenda ou Cidade no painel Modo de jogo."
+    ]
+  },
+  {
+    v: "1.7.2.1",
+    data: "2026-12-31",
+    titulo: "Tela final do campeonato com fundo de vitória",
+    itens: [
+      "A tela de fim de jogo do campeonato agora tem o mesmo fundo bonito da tela de vitória das rodadas.",
+      "Os personagens aparecem sobre círculos coloridos, com nome e pontos."
+    ]
+  },
+  {
+    v: "1.7.2.0",
+    data: "2026-12-31",
+    titulo: "Bola Gigante: campo virou um parque na cidade",
+    itens: [
+      "O campo da Bola Gigante agora é um parque no meio da cidade, com árvores, prédios ao fundo, cerquinha e bancos.",
+      "A partida da Bola Gigante ficou mais longa: de 90 para 180 segundos."
+    ]
+  },
+  {
+    v: "1.7.1.1",
+    data: "2026-12-30",
+    titulo: "Caça ao Cervo: recarga da arma e mais tempo",
+    itens: [
+      "A arma da Caça ao Cervo agora tem pente de 10 balas: quando acaba, ela abaixa e recarrega em 3 segundos.",
+      "A caçada ficou mais longa: de 90 para 110 segundos."
+    ]
+  },
+  {
+    v: "1.7.1.0",
+    data: "2026-12-30",
+    titulo: "Corrida de Obstáculos: pista nova e dois mapas",
+    itens: [
+      "A Corrida de Obstáculos ganhou uma pista nova, larga e cheia de obstáculos: barras girando, buracos, paredes que deslizam, ponte de martelos e esteira.",
+      "Agora dá para empurrar os outros jogadores, com botão ou esbarrando.",
+      "O mapa antigo continua como opção: quem cria a sala escolhe Mapa Novo ou Antigo no painel Modo de jogo."
+    ]
+  },
+  {
+    v: "1.7.0.2",
+    data: "2026-12-30",
+    titulo: "Tela de vitória nova e ajustes nos minijogos",
+    itens: [
+      "A tela de resultado da rodada ficou nova, com pódio, medalhas e fundo de feira medieval.",
+      "Na Bola Gigante, cada gol tem a cor de quem defende, e toques de dois jogadores ao mesmo tempo somam e fazem a bola subir.",
+      "No Esconde-Esconde, a pontuação ficou justa para qualquer quantidade de jogadores: achar todos vale 10 para o caçador e sobreviver vale 10.",
+      "Na Cozinha, saiu a plaquinha dos pratos que tapava a visão da panela em telas pequenas."
+    ]
+  },
+  {
+    v: "1.7.0.1",
+    data: "2026-12-29",
+    titulo: "Painel Modo de jogo organizado",
+    itens: [
+      "O painel Modo de jogo foi reorganizado, com um cartão para cada minijogo.",
+      "A Cozinha ganhou opções no painel: duração da partida e modo Normal ou Eventos."
     ]
   },
   {
