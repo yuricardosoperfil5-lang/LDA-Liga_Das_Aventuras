@@ -33,9 +33,20 @@
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
    ===================================================================================== */
-window.PR_VERSION = "1.7.3.0";
+window.PR_VERSION = "1.8.0.0";
 
 window.PR_NEWS = [
+  {
+    v: "1.8.0.0",
+    data: "2027-01-01",
+    titulo: "Novo minijogo: Fórmula Um",
+    itens: [
+      "Chegou a Fórmula Um: corrida de 3 voltas numa pista inspirada em Suzuka, com carros de corrida na cor de cada jogador.",
+      "Dá para trocar de câmera durante a corrida: por fora do carro, de dentro do cockpit ou do capô.",
+      "Os adversários aparecem na pista como fantasmas, sem bater um no outro: vence quem completar as 3 voltas primeiro.",
+      "Sons de verdade de corrida: motor, pneu, batida e torcida."
+    ]
+  },
   {
     v: "1.7.3.0",
     data: "2027-01-01",

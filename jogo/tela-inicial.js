@@ -250,10 +250,11 @@ const GROUPS=[
   ["bola","Bola Gigante (futebol)",""],
   ["esconde","Esconde-Esconde",""],
   ["cozinha","Cozinha",""],
-  ["caca","Caça ao Cervo","O caçador fica parado no posto: o mouse mira."]
+  ["caca","Caça ao Cervo","O caçador fica parado no posto: o mouse mira."],
+  ["corrida","Fórmula Um","Corrida: segure para acelerar, frear e virar."]
 ];
 /* quais grupos valem em cada minijogo ("" = os que só usam o básico). Teclas só não podem repetir dentro do mesmo conjunto. */
-const SCOPES={"":["geral","bola"],esconde:["geral","esconde"],cozinha:["geral","cozinha"],caca:["caca"]};
+const SCOPES={"":["geral","bola"],esconde:["geral","esconde"],cozinha:["geral","cozinha"],caca:["caca"],corrida:["corrida"]};
 
 /* id, grupo, nome na tela, teclas padrão (uma por botão), o que o jogo recebe em cada botão, explicação */
 const A=(id,group,name,keys,out,desc)=>({id,group,name,keys,out,desc:desc||""});
@@ -279,21 +280,33 @@ const ACTIONS=[
   A("cIn","caca","Aumentar o zoom",["WheelUp","KeyW","ArrowUp"],["KeyW"]),
   A("cOut","caca","Diminuir o zoom",["WheelDown","KeyS","ArrowDown"],["KeyS"]),
   A("cCycle","caca","Passar pelos zooms",["KeyC",""],["KeyC"],"Um zoom por vez, depois volta ao começo"),
-  A("cSkip","caca","Pular o replay do tiro",["Enter",""],["Enter"],"Atirar e luneta também pulam")
+  A("cSkip","caca","Pular o replay do tiro",["Enter",""],["Enter"],"Atirar e luneta também pulam"),
+  A("fGas","corrida","Acelerar",["KeyW","ArrowUp"],["LdaAcelerar"]),
+  A("fFreio","corrida","Frear / ré",["KeyS","ArrowDown"],["LdaFrear"]),
+  A("fEsq","corrida","Virar à esquerda",["KeyA","ArrowLeft"],["LdaEsq"]),
+  A("fDir","corrida","Virar à direita",["KeyD","ArrowRight"],["LdaDir"]),
+  A("fCam","corrida","Trocar câmera",["KeyC",""],["LdaCamera"],"Externa, cockpit e capô"),
+  A("fCam1","corrida","Câmera externa",["Digit1",""],["LdaCam1"]),
+  A("fCam2","corrida","Câmera do cockpit",["Digit2",""],["LdaCam2"]),
+  A("fCam3","corrida","Câmera do capô",["Digit3",""],["LdaCam3"]),
+  A("fAtras","corrida","Olhar para trás",["KeyB",""],["LdaOlharTras"],"Segure"),
+  A("fVolta","corrida","Voltar para a pista",["KeyR",""],["LdaRecolocar"])
 ];
 const BY={};ACTIONS.forEach(a=>BY[a.id]=a);
 /* ações que valem enquanto seguradas; as outras são um toque */
-const HOLD=new Set(["up","down","left","right","run"]);
+const HOLD=new Set(["up","down","left","right","run","fGas","fFreio","fEsq","fDir","fAtras"]);
 
 const OUT={KeyW:["w",87],KeyS:["s",83],KeyA:["a",65],KeyD:["d",68],ArrowUp:["ArrowUp",38],ArrowDown:["ArrowDown",40],
   ArrowLeft:["ArrowLeft",37],ArrowRight:["ArrowRight",39],Space:[" ",32],KeyE:["e",69],KeyF:["f",70],KeyC:["c",67],
   KeyQ:["q",81],KeyP:["p",80],Enter:["Enter",13],ShiftLeft:["Shift",16],ShiftRight:["Shift",16],
-  LdaAtirar:["LdaAtirar",0],LdaEscolha:["LdaEscolha",0],LdaVisao:["LdaVisao",0]};
+  LdaAtirar:["LdaAtirar",0],LdaEscolha:["LdaEscolha",0],LdaVisao:["LdaVisao",0],
+  LdaAcelerar:["LdaAcelerar",0],LdaFrear:["LdaFrear",0],LdaEsq:["LdaEsq",0],LdaDir:["LdaDir",0],LdaCamera:["LdaCamera",0],
+  LdaCam1:["LdaCam1",0],LdaCam2:["LdaCam2",0],LdaCam3:["LdaCam3",0],LdaOlharTras:["LdaOlharTras",0],LdaRecolocar:["LdaRecolocar",0]};
 for(let i=1;i<=8;i++)OUT["Digit"+i]=[String(i),48+i];
 /* teclas que os jogos escutam direto: se saíram da ação, o jogo não pode recebê-las */
 const BASE=["KeyW","KeyS","KeyA","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space","KeyE","KeyF","KeyC"];
 const EXTRA={esconde:["ShiftLeft","ShiftRight","Digit1","Digit2","Digit3","Digit4","Digit5","Digit6","Digit7","Digit8"],
-  cozinha:["KeyQ","KeyP","Digit1","Digit2","Digit3","Numpad1","Numpad2","Numpad3"],caca:["Enter"]};
+  cozinha:["KeyQ","KeyP","Digit1","Digit2","Digit3","Numpad1","Numpad2","Numpad3"],caca:["Enter"],corrida:["Digit1","Digit2","Digit3","KeyB","KeyR"]};
 
 const NAMES={Space:"Espaço",ArrowUp:"Seta ↑",ArrowDown:"Seta ↓",ArrowLeft:"Seta ←",ArrowRight:"Seta →",ShiftLeft:"Shift esq.",ShiftRight:"Shift dir.",
   Enter:"Enter",NumpadEnter:"Num Enter",Insert:"Insert",Home:"Home",End:"End",PageUp:"Page Up",PageDown:"Page Down",
@@ -325,7 +338,8 @@ const clash=(code,id)=>ACTIONS.some(a=>binds[a.id].includes(code)&&conflicts(a.i
   // teclas salvas antes de existirem as ações da caçada: ela continua usando o que você já tinha escolhido
   const old=id=>Array.isArray(s.b[id])?s.b[id]:BY[id].keys;
   const inherit={cShoot:()=>["MouseLeft",...old("action")],cScope:()=>["MouseRight",old("jump")[0]],
-    cIn:()=>["WheelUp",...old("up")],cOut:()=>["WheelDown",...old("down")],cCycle:()=>old("ballCam")};
+    cIn:()=>["WheelUp",...old("up")],cOut:()=>["WheelDown",...old("down")],cCycle:()=>old("ballCam"),
+    fGas:()=>old("up"),fFreio:()=>old("down"),fEsq:()=>old("left"),fDir:()=>old("right"),fCam:()=>old("ballCam")};
   ACTIONS.forEach(a=>{if(!Array.isArray(s.b[a.id]))put(a.id,inherit[a.id]?inherit[a.id]():a.keys)});
   names=s.n&&typeof s.n==="object"?s.n:{};
 }catch(e){binds=defaults()}})();
@@ -585,6 +599,7 @@ window.PRKeys={
   // para as dicas na tela dos minijogos: as teclas escolhidas ("" se a ação está sem tecla)
   name:id=>labels(id)[0]||"",
   names:id=>labels(id).slice(0,2).join(" ou "),
+  has:id=>!!BY[id],
   scope(s){
     const token={};releaseAll();scope=SCOPES[s]?s:"";owner=token;
     return()=>{if(owner===token){releaseAll();scope="";owner=null}};
