@@ -16,6 +16,22 @@ var __commonJS = (cb, mod) => function __require() {
   }
 };
 
+// ===== VERSÃO DOS ARQUIVOS (cache do celular) =====
+// O ?v= de cada .js é o começo do SHA-1 do conteúdo: muda sozinho quando o arquivo muda, sem número de versão para editar.
+// Fica antes de tudo porque os minijogos já usam isto quando o servidor liga.
+var resumoDe = (buf) => require("crypto").createHash("sha1").update(buf).digest();
+var versaoDe = (resumo) => resumo.toString("base64url").slice(0, 12);
+var versoes = /* @__PURE__ */ new Map(); // caminho -> { marca: tamanho + data de modificação, v }
+function versaoDoArquivo(file) {
+  const fs = require("fs"), st = fs.statSync(file), marca = st.size + ":" + st.mtimeMs;
+  let m = versoes.get(file);
+  if (!m || m.marca !== marca) {
+    m = { marca, v: versaoDe(resumoDe(fs.readFileSync(file))) };
+    versoes.set(file, m);
+  }
+  return m.v;
+}
+
 // players.js
 var require_players = __commonJS({
   "players.js"(exports2, module2) {
@@ -93,7 +109,7 @@ var require_minigames = __commonJS({
       .filter((f) => f.endsWith(".js"))
       .map((f) => {
         try {
-          return { arquivo: "minijogos/" + f, jogo: require(path.join(PASTA, f)) };
+          return { arquivo: "minijogos/" + f, versao: versaoDoArquivo(path.join(PASTA, f)), jogo: require(path.join(PASTA, f)) };
         } catch (e) {
           console.error("minijogos/" + f + " tem um erro e ficou de fora:", e);
           return null;
@@ -101,9 +117,10 @@ var require_minigames = __commonJS({
       })
       .filter(Boolean)
       .sort((a, b) => (a.jogo.ordem || 999) - (b.jogo.ordem || 999) || a.arquivo.localeCompare(b.arquivo))
-      .forEach(({ arquivo, jogo }) => {
+      .forEach(({ arquivo, versao, jogo }) => {
         try {
-          jogo.servidor({ register: (def) => register({ ...def, arquivo }), r1, mulberry32, rankDesc, TIME_SCALE });
+          // o celular recebe o endereço já com ?v=, então baixa de novo só quando o minijogo muda
+          jogo.servidor({ register: (def) => register({ ...def, arquivo: arquivo + "?v=" + versao }), r1, mulberry32, rankDesc, TIME_SCALE });
         } catch (e) {
           console.error(arquivo + " tem um erro e ficou de fora:", e);
         }
@@ -633,7 +650,6 @@ var http = require("http");
 var fs = require("fs");
     var path = require("path");
 var zlib = require("zlib");
-var crypto = require("crypto");
 var { Server } = require("socket.io");
 var Rooms = require_rooms();
 var PORT = process.env.PORT || 3e3;
@@ -643,6 +659,22 @@ var SERVE = fs.existsSync(path.join(CLIENT_DIR, "index.html"));
 var MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".bin": "application/octet-stream", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".txt": "text/plain; charset=utf-8" };
 var TEXT = /* @__PURE__ */ new Set([".html", ".js", ".css", ".json", ".webmanifest", ".svg", ".gltf", ".txt"]);
 var gzCache = /* @__PURE__ */ new Map();
+// No HTML servido, troca cada <script src="x.js"> local e relativo por src="x.js?v=...". O arquivo no disco não muda.
+// Comentários e o conteúdo de scripts inline passam sem alteração; endereço externo ou arquivo que não existe também.
+function versionarScripts(html, pasta) {
+  return html.replace(/<!--[\s\S]*?-->|(<script\b[^>]*>)([\s\S]*?<\/script\s*>)/gi, (trecho, abre, resto) => {
+    if (!abre) return trecho;
+    return abre.replace(/(\ssrc=")([^"?#]+\.js)(?=")/i, (igual, antes, src) => {
+      if (/^([a-z][a-z0-9+.-]*:|\/)/i.test(src)) return igual;
+      try {
+        const alvo = path.join(pasta, decodeURIComponent(src));
+        return alvo.startsWith(CLIENT_DIR + path.sep) ? antes + src + "?v=" + versaoDoArquivo(alvo) : igual;
+      } catch (e) {
+        return igual;
+      }
+    }) + resto;
+  });
+}
 function serveStatic(req, res) {
   let p;
   try {
@@ -662,7 +694,7 @@ function serveStatic(req, res) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       return res.end("N\xE3o encontrado");
     }
-    const ext = path.extname(file).toLowerCase(), h = { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": ext === ".html" || ext === ".js" ? "no-cache" : "public, max-age=3600" };
+    const ext = path.extname(file).toLowerCase(), h = { "Content-Type": MIME[ext] || "application/octet-stream", "Cache-Control": "public, max-age=3600" };
     // ===== SEO: linha de verificacao do Google (inserida no HTML servido) =====
     if (ext === ".html" && GOOGLE_VERIFICATION && GOOGLE_VERIFICATION !== "COLE_AQUI") {
       const hi = buf.indexOf(Buffer.from("<head>"));
@@ -670,16 +702,27 @@ function serveStatic(req, res) {
         buf = Buffer.concat([buf.slice(0, hi + 6), Buffer.from('\n<meta name="google-site-verification" content="' + GOOGLE_VERIFICATION + '">\n'), buf.slice(hi + 6)]);
       }
     }
-    // o navegador guarda os .js e só baixa de novo se mudarem (resposta 304 = "continua igual")
+    if (ext === ".html") buf = Buffer.from(versionarScripts(buf.toString("utf8"), path.dirname(file)));
+    // resumo do que vai mesmo ser enviado (no HTML, já com os ?v=)
+    const resumo = TEXT.has(ext) ? resumoDe(buf) : null;
+    // ===== CACHE =====
+    // A Hyze/Cloudflare troca "no-cache" dos .js por 4 horas sem perguntar; "no-store" e "immutable" ela respeita.
     if (ext === ".js") {
-      h["ETag"] = '"' + crypto.createHash("sha1").update(buf).digest("base64") + '"';
+      const q = req.url.indexOf("?"), pedida = q < 0 ? null : new URLSearchParams(req.url.slice(q + 1)).get("v");
+      // Só guarda por 1 ano se o ?v= for o deste conteúdo. Durante uma publicação, um ?v= novo pode
+      // chegar a um arquivo ainda velho (ou o contrário), e isso não pode ficar preso no celular.
+      h["Cache-Control"] = pedida === versaoDe(resumo) ? "public, max-age=31536000, immutable" : "no-store";
+    } else if (ext === ".html") h["Cache-Control"] = "no-cache";
+    // resposta 304 = "continua igual", sem baixar de novo
+    if (ext === ".js" || ext === ".html") {
+      h["ETag"] = '"' + resumo.toString("base64") + '"';
       if (String(req.headers["if-none-match"] || "").includes(h["ETag"])) {
         res.writeHead(304, h);
         return res.end();
       }
     }
     if (TEXT.has(ext) && buf.length > 1024 && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
-      const k = file + ":" + buf.length;
+      const k = file + ":" + versaoDe(resumo);
       if (!gzCache.has(k)) gzCache.set(k, zlib.gzipSync(buf));
       buf = gzCache.get(k);
       h["Content-Encoding"] = "gzip";

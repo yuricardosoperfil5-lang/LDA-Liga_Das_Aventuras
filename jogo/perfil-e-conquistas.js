@@ -33,9 +33,18 @@
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
    ===================================================================================== */
-window.PR_VERSION = "1.8.0.0";
+window.PR_VERSION = "1.8.0.1";
 
 window.PR_NEWS = [
+  {
+    v: "1.8.0.1",
+    data: "2027-01-02",
+    titulo: "Atualizações chegam na hora",
+    itens: [
+      "Consertado o problema de alguns celulares ficarem presos numa versão antiga do jogo.",
+      "Agora, quando sai uma atualização, o celular baixa a versão nova sozinho ao abrir o jogo, sem precisar apagar cache."
+    ]
+  },
   {
     v: "1.8.0.0",
     data: "2027-01-01",
