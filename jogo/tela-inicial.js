@@ -33,6 +33,52 @@ window.LDA = (function () {
     s.textContent = css;
   }
 
+  // baixa o arquivo de um minijogo. Só desiste se ficar 20 s sem chegar nada (internet lenta pode demorar)
+  function baixar(arquivo, denovo) {
+    var corte = window.AbortController ? new AbortController() : null, vigia;
+    var espera = function () { clearTimeout(vigia); if (corte) vigia = setTimeout(function () { corte.abort(); }, 20000); };
+    espera();
+    var opcoes = corte ? { signal: corte.signal } : {};
+    if (denovo) opcoes.cache = "reload"; // nas novas tentativas, não reaproveita o que ficou guardado no celular
+    return fetch(arquivo, opcoes).then(function (r) {
+      if (!r.ok) throw new Error("o servidor respondeu " + r.status);
+      if (!r.body || !r.body.getReader) return r.text().then(function (t) { return [t]; });
+      var leitor = r.body.getReader(), partes = [];
+      var ler = function () {
+        return leitor.read().then(function (x) {
+          if (x.done) return partes;
+          partes.push(x.value);
+          espera();
+          return ler();
+        });
+      };
+      return ler();
+    }).then(function (partes) {
+      clearTimeout(vigia);
+      return new Blob(partes, { type: "text/javascript;charset=utf-8" });
+    }, function (e) {
+      clearTimeout(vigia);
+      throw e;
+    });
+  }
+  function executar(arquivo, codigo) {
+    return new Promise(function (ok, falhar) {
+      var s = document.createElement("script"), url = URL.createObjectURL(codigo);
+      var fim = function () { URL.revokeObjectURL(url); s.remove(); };
+      s.src = url;
+      s.setAttribute("data-arquivo", arquivo);
+      s.onload = function () {
+        fim();
+        prontos[arquivo] ? ok(prontos[arquivo]) : falhar(new Error("o arquivo não registrou o minijogo"));
+      };
+      s.onerror = function () {
+        fim();
+        falhar(new Error("não deu para abrir"));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
   return {
     motor: null,
     personagens: null,
@@ -40,24 +86,18 @@ window.LDA = (function () {
     jaBaixado: function (arquivo) {
       return !!prontos[arquivo];
     },
-    // Promise com { montar, resultado? } do minijogo (ou null se o download falhar)
+    // Promise com { montar, resultado? } do minijogo (ou null se as 3 tentativas falharem)
     minijogo: function (arquivo) {
       if (!pedidos[arquivo]) {
-        pedidos[arquivo] = new Promise(function (ok, falhar) {
-          var s = document.createElement("script");
-          s.src = arquivo;
-          s.setAttribute("data-arquivo", arquivo);
-          s.onload = function () {
-            prontos[arquivo] ? ok(prontos[arquivo]) : falhar(new Error("o arquivo não registrou o minijogo"));
-          };
-          s.onerror = function () {
-            s.remove();
-            falhar(new Error("não deu para baixar"));
-          };
-          document.head.appendChild(s);
-        }).catch(function (e) {
+        var tentar = function (n) {
+          return baixar(arquivo, n > 1).then(function (codigo) { return executar(arquivo, codigo); }).catch(function (e) {
+            console.error(arquivo + ":", e.message);
+            if (n >= 3) throw e;
+            return new Promise(function (ok) { setTimeout(ok, 1500 * n); }).then(function () { return tentar(n + 1); });
+          });
+        };
+        pedidos[arquivo] = tentar(1).catch(function () {
           delete pedidos[arquivo];
-          console.error(arquivo + ":", e.message);
           return null;
         });
       }
@@ -11024,7 +11064,7 @@ var Sh,
     ((Sh = "assets/models/"),
       (fS = new mp()),
       (yh = new Map()),
-      (Th = (e) => (yh.has(e) || yh.set(e, fS.loadAsync(e).then(PRPerf.onGltf)), yh.get(e))),
+      (Th = (e) => (yh.has(e) || yh.set(e, fS.loadAsync(e).then(PRPerf.onGltf).catch((x) => { throw (yh.delete(e), x); })), yh.get(e))), // falha não fica guardada
       (Ep = null),
       (Na = {
         character: async (e) => (await Th(`${Sh}characters/${e}.glb`)).scene,
@@ -11448,6 +11488,12 @@ async function FS({ blueprint: e, players: t, me: i, active: r, positions: a, ep
     Ht.setShift(0),
     (Fh = Yp));
   let l = e.arquivo ? await window.LDA.minijogo(e.arquivo) : null;
+  // sem o arquivo não há minijogo: continua tentando enquanto a rodada for esta, em vez de abrir a tela pela metade
+  while (!l && e.arquivo && o === Ys) {
+    window.PRApp && window.PRApp.toast("Sem conexão para baixar o minijogo. Tentando de novo…");
+    await new Promise((ok) => setTimeout(ok, 3000));
+    if (o === Ys) l = await window.LDA.minijogo(e.arquivo);
+  }
   if (o !== Ys) return;
   if (l) {
     let h = await l.montar({

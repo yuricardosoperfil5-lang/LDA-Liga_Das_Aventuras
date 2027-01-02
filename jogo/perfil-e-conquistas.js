@@ -33,9 +33,19 @@
    3. XP e curva de níveis: PR_XP (nível L -> L+1 custa levelBase * L XP).
    O progresso (XP, conquistas) é salvo no aparelho, na chave localStorage "pr.profile".
    ===================================================================================== */
-window.PR_VERSION = "1.8.0.1";
+window.PR_VERSION = "1.8.0.2";
 
 window.PR_NEWS = [
+  {
+    v: "1.8.0.2",
+    data: "2027-01-02",
+    titulo: "Vozes na Cidade e mini mapa na Fórmula Um",
+    itens: [
+      "Na Cidade do Esconde-Esconde, todo mundo fala agora: moradores e jogadores têm falas engraçadas em português, com sotaques variados, e balão na cabeça.",
+      "Consertado o carregamento da Cidade na segunda rodada sem fechar o jogo.",
+      "A Fórmula Um ganhou um mini mapa da pista no canto da tela, mostrando onde cada carro está."
+    ]
+  },
   {
     v: "1.8.0.1",
     data: "2027-01-02",

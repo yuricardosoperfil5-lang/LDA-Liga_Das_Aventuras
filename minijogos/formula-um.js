@@ -10,6 +10,8 @@
      - A largada usa o relógio do servidor. O servidor recebe os comandos de
        cada um e refaz a corrida com a mesma física: o tempo oficial é o dele.
      - 3 câmeras (externa, cockpit e capô): tecla C ou 1/2/3; botão no celular.
+     - Mini mapa no canto de cima: o traçado sai da mesma linha central da física;
+       cada carro é um ponto na sua cor e o seu é uma seta com borda branca.
 
    CRÉDITOS (obrigatórios nas licenças CC BY 4.0)
      Carro: "Formula E [Jaguar I Type-4]" por 3dblenderlol — CC BY 4.0
@@ -476,6 +478,14 @@ function estilos() {
       h + "button.on{background:rgba(255,255,255,.6);color:#101522}" +
       h + ".acoes{position:absolute;right:" + seg("right", ".8rem") + ";top:calc(" + seg("top", ".5rem") + " + 96px);display:flex;flex-direction:column;gap:.5rem}" +
       h + ".acoes button{width:46px;height:46px}" +
+      // mini mapa: canto de cima a direita, sem passar dos botoes de camera. O placar do topo
+      // cresce junto com a letra (rem), entao a largura e o que sobra ao lado dele
+      h + ".mapa{position:absolute;top:" + seg("top", ".5rem") + ";right:" + seg("right", ".8rem") + ";width:148px;" +
+      "width:clamp(92px,calc(50vw - 12.8rem - " + seg("right", ".8rem") + "),148px)}" +
+      "@media (orientation:portrait){#f1-hud .mapa{width:148px}}" +
+      // tela grande: um pouco maior, ao lado da coluna de botoes
+      "@media (min-width:1000px) and (min-height:600px){#f1-hud .mapa{right:calc(" + seg("right", ".8rem") + " + 56px);" +
+      "width:clamp(148px,calc(50vw - 12.8rem - 56px - " + seg("right", ".8rem") + "),230px)}}" +
       h + ".zona{position:absolute;bottom:" + seg("bottom", ".6rem") + ";display:flex;align-items:flex-end;gap:calc(.6rem*var(--ctl,1));padding:.35rem;pointer-events:auto;touch-action:none}" +
       h + ".dirz{left:" + seg("left", ".6rem") + "}" +
       h + ".ped{right:" + seg("right", ".6rem") + "}" +
@@ -559,6 +569,78 @@ function giroMotor(v) { // 0..1 dentro da marcha
 
 function dobraAngulo(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
 
+// ---------------------------------------------------------------- mini mapa
+// Vista de cima da linha central (a mesma da fisica), girada 90 graus sem espelhar
+// para Suzuka ficar deitada. O tracado e desenhado uma vez numa imagem guardada;
+// depois, a cada atualizacao, so os marcadores sao redesenhados por cima.
+function miniMapa(P, cv) {
+  var g = cv.getContext("2d"), fundo = document.createElement("canvas");
+  var minU = 1e9, maxU = -1e9, minV = 1e9, maxV = -1e9;
+  for (var i = 0; i < P.n; i++) { // no mapa: para a direita = z, para baixo = -x
+    minU = Math.min(minU, P.z[i]); maxU = Math.max(maxU, P.z[i]);
+    minV = Math.min(minV, -P.x[i]); maxV = Math.max(maxV, -P.x[i]);
+  }
+  var W = 0, H = 0, k = 1, esc = 1, ox = 0, oy = 0;
+  function px(z) { return ox + z * esc; }
+  function py(x) { return oy - x * esc; }
+  function ajustar() { // no inicio e quando a tela muda de tamanho ou de posicao
+    var larg = cv.clientWidth;
+    if (!larg) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.width = fundo.width = Math.round(larg * dpr);
+    H = cv.height = fundo.height = Math.round(larg * 0.62 * dpr);
+    k = dpr * Math.max(0.8, larg / 148); // grossura dos tracos e tamanho dos pontos
+    var m = 7 * k;
+    esc = Math.min((W - 2 * m) / (maxU - minU), (H - 2 * m) / (maxV - minV));
+    ox = W / 2 - (minU + maxU) / 2 * esc;
+    oy = H / 2 - (minV + maxV) / 2 * esc;
+
+    var f = fundo.getContext("2d");
+    f.lineJoin = "round"; f.lineCap = "round";
+    f.beginPath();
+    for (var i = 0; i < P.n; i += 3) f.lineTo(px(P.z[i]), py(P.x[i]));
+    f.closePath();
+    f.strokeStyle = "rgba(0,0,0,.75)"; f.lineWidth = 4.6 * k; f.stroke();
+    f.strokeStyle = "#cfd6e4"; f.lineWidth = 2.2 * k; f.stroke();
+    // linha de chegada: um risco atravessado na amostra 0
+    var du = P.tx[0] * 5 * k, dv = P.tz[0] * 5 * k;
+    f.beginPath();
+    f.moveTo(px(P.z[0]) - du, py(P.x[0]) - dv); f.lineTo(px(P.z[0]) + du, py(P.x[0]) + dv);
+    f.strokeStyle = "#fff"; f.lineWidth = 2 * k; f.stroke();
+  }
+  function ponto(pos, cor) {
+    g.beginPath(); g.arc(px(pos.z), py(pos.x), 3.3 * k, 0, 2 * Math.PI);
+    g.fillStyle = cor; g.fill();
+    g.strokeStyle = "#05070d"; g.lineWidth = 1.2 * k; g.stroke();
+  }
+  function seta(pos, fx, fz, cor) { // o meu carro: maior, borda branca, aponta para onde vai
+    g.save();
+    g.translate(px(pos.z), py(pos.x));
+    g.rotate(Math.atan2(-fx, fz));
+    g.beginPath();
+    g.moveTo(7.5 * k, 0); g.lineTo(-5 * k, -5.5 * k); g.lineTo(-2.5 * k, 0); g.lineTo(-5 * k, 5.5 * k);
+    g.closePath();
+    g.lineJoin = "round";
+    g.strokeStyle = "#05070d"; g.lineWidth = 4 * k; g.stroke();
+    g.strokeStyle = "#fff"; g.lineWidth = 2.2 * k; g.stroke();
+    g.fillStyle = cor; g.fill();
+    g.restore();
+  }
+  return {
+    ajustar: ajustar,
+    desenhar: function (carros, meu, fx, fz) {
+      if (!W) { ajustar(); if (!W) return; }
+      g.clearRect(0, 0, W, H);
+      g.drawImage(fundo, 0, 0);
+      Object.keys(carros).forEach(function (id) { // os outros primeiro: o meu fica por cima
+        var c = carros[id];
+        if (c !== meu) ponto(c.o.raiz.position, c.cor);
+      });
+      seta(meu.o.raiz.position, fx, fz, meu.cor);
+    }
+  };
+}
+
 // ---------------------------------------------------------------- a corrida
 async function montarCorrida(motor, ctx) {
   var P = pista();
@@ -610,7 +692,7 @@ async function montarCorrida(motor, ctx) {
     raiz.add(o.raiz);
     var base = (salvo[j.id] && salvo[j.id].c) || novoCarro(j.slot);
     var c = {
-      j: j, o: o, giro: 0, off: null, poses: [], prog: base.prog, progT: 0,
+      j: j, o: o, cor: cor, giro: 0, off: null, poses: [], prog: base.prog, progT: 0,
       fim: (salvo[j.id] && salvo[j.id].tempo) || 0, ini: base, mats: null, claro: false, tag: null, motorSom: null, dist: 1e3, relAntes: 0, passouEm: 0
     };
     if (j.id !== ctx.me) {
@@ -659,6 +741,7 @@ async function montarCorrida(motor, ctx) {
   hud.innerHTML =
     '<div class="topo"><div class="cx"><small>POS.</small><b class="pos">1º</b></div><div class="cx"><small>VOLTA</small><b class="volta">1/3</b></div>' +
     '<div class="cx tempos"><b class="tempo">0:00.000</b><small class="parciais">&nbsp;</small></div><div class="cx vel"><small>KM/H</small><span><b>0</b><em>N</em></span></div></div>' +
+    '<canvas class="mapa cx" role="img" aria-label="Mini mapa da pista"></canvas>' +
     '<div class="luzes cx"><i></i><i></i><i></i><i></i><i></i></div>' +
     '<div class="msg cx"></div>' +
     '<div class="cred cx">Carro: 3dblenderlol · Pista: amogusstrikesback2 · Sons: monkeyman535, rfhache (CC BY 4.0)</div>' +
@@ -669,6 +752,8 @@ async function montarCorrida(motor, ctx) {
     '<div class="zona ped"><button type="button" class="freio" data-b="freio">FREIO</button><button type="button" class="acel" data-b="gas">ACELERA</button></div>';
   document.body.appendChild(hud);
   document.body.classList.add("f1-on");
+  var mapa = miniMapa(P, hud.querySelector(".mapa")), ultimoMapa = 0;
+  window.addEventListener("resize", mapa.ajustar);
   function el(q) { return hud.querySelector(q); }
   var elPos = el(".pos"), elVolta = el(".volta"), elTempo = el(".tempo"), elParc = el(".parciais"), elMsg = el(".msg");
   var elLuzes = el(".luzes"), elCred = el(".cred"), elVel = el(".vel b"), elMarcha = el(".vel em"), lampadas = elLuzes.querySelectorAll("i");
@@ -1051,6 +1136,7 @@ async function montarCorrida(motor, ctx) {
     meu.o.corpo.rotation.set(lim(-accAnt * 0.0006, -0.015, 0.022), 0, lim(eu.w * vf * 0.0007, -0.03, 0.03));
 
     Object.keys(carros).forEach(function (id) { if (id !== ctx.me) fantasma(carros[id], tk, dt); });
+    if (agora - ultimoMapa >= 50) { ultimoMapa = agora; mapa.desenhar(carros, meu, eu.fx, eu.fz); }
     camera(dt, x, z, eu.fx, eu.fz, eu.vx, eu.vz, vf);
 
     // os bonecos do lobby nao aparecem na corrida
@@ -1108,6 +1194,7 @@ async function montarCorrida(motor, ctx) {
     window.removeEventListener("keydown", teclaBaixa, true);
     window.removeEventListener("keyup", teclaSobe, true);
     window.removeEventListener("blur", soltarTudo);
+    window.removeEventListener("resize", mapa.ajustar);
     ["pointerdown", "touchend", "keydown"].forEach(function (t) { window.removeEventListener(t, acordarSom, true); });
     document.removeEventListener("visibilitychange", visibilidade);
     if (soltaTeclas) soltaTeclas();
